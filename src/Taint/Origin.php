@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+/**
+ * Where a dangerous value comes from: a source, or something that is only known when the functions are linked.
+ *
+ * @phpstan-type Step array{string, int, string}
+ */
+final class Origin
+{
+    /** User input. The id is its description */
+    public const SOURCE = 's';
+    /** A parameter of the function. The id is its position */
+    public const PARAMETER = 'p';
+    /** The result of a call. The id is the call, a colon, and "r" or the position of an argument by reference */
+    public const CALL = 'c';
+    /** A property. The id is Class::$name */
+    public const PROPERTY = 'o';
+
+    private const MAX_PATH = 2;
+    private const MAX_STEPS = 8;
+
+    public string $type;
+    public string $id;
+    /** @var list<string> keys read from the value */
+    public array $path;
+    public int $kinds;
+    /** @var list<Step> file, line and description of each step */
+    public array $steps;
+
+    /**
+     * @param list<string> $path
+     * @param list<Step>   $steps
+     */
+    public function __construct(string $type, string $id, int $kinds, array $path = [], array $steps = [])
+    {
+        $this->type = $type;
+        $this->id = $id;
+        $this->kinds = $kinds;
+        $this->path = $path;
+        $this->steps = $steps;
+    }
+
+    public function key(): string
+    {
+        $key = $this->type.$this->id.'|'.implode('|', $this->path);
+        if (self::SOURCE === $this->type && isset($this->steps[0])) {
+            $key .= '@'.$this->steps[0][0].':'.$this->steps[0][1];
+        }
+
+        return $key;
+    }
+
+    public function withKinds(int $kinds): self
+    {
+        return new self($this->type, $this->id, $kinds, $this->path, $this->steps);
+    }
+
+    public function read(string $key): self
+    {
+        if (count($this->path) >= self::MAX_PATH) {
+            return $this;
+        }
+
+        return new self($this->type, $this->id, $this->kinds, array_merge($this->path, [$key]), $this->steps);
+    }
+
+    /**
+     * @param list<Step> $steps
+     */
+    public function withSteps(array $steps): self
+    {
+        if ([] === $steps || count($this->steps) >= self::MAX_STEPS) {
+            return $this;
+        }
+
+        return new self($this->type, $this->id, $this->kinds, $this->path, array_slice(array_merge($this->steps, $steps), 0, self::MAX_STEPS));
+    }
+
+    public function describe(): string
+    {
+        $description = $this->id;
+        foreach ($this->path as $key) {
+            $description .= "['".$key."']";
+        }
+
+        return $description;
+    }
+
+    /**
+     * @return array{string, string, int, list<string>, list<Step>}
+     */
+    public function toArray(): array
+    {
+        return [$this->type, $this->id, $this->kinds, $this->path, $this->steps];
+    }
+
+    /**
+     * @param array{string, string, int, list<string>, list<Step>} $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(...$data);
+    }
+}

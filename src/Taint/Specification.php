@@ -1,0 +1,130 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+use InvalidArgumentException;
+
+/**
+ * Sources, sinks, sanitizers and other known functions, from the configuration.
+ */
+final class Specification
+{
+    /** @var array<string, int> */
+    private array $variables = [];
+    /** @var array<string, int> */
+    private array $properties = [];
+    /** @var array<string, CallSpecification> */
+    private array $calls = [];
+    /** @var array<string, true> names of the methods, to discard most of the calls quickly */
+    private array $methods = [];
+
+    /**
+     * @param array<string, string|list<string>>                          $sources
+     * @param array<string, array<array-key, string|list<string>>>        $sinks
+     * @param array<string, string|list<string>>                          $sanitizers
+     * @param array<string, list<array-key>>                              $passes
+     * @param array<string, array<int, list<array-key>>>                  $writes
+     * @param list<string>                                                $reads
+     */
+    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads)
+    {
+        foreach ($sources as $name => $kinds) {
+            $kinds = 'input' === $kinds ? Kind::INPUT : Kind::fromNames($kinds);
+            if ('$' === $name[0]) {
+                $this->variables[substr($name, 1)] = $kinds;
+            } elseif (false !== strpos($name, '::$')) {
+                $this->properties[strtolower($name)] = $kinds;
+            } else {
+                $this->call($name)->source = $kinds;
+            }
+        }
+        foreach ($sinks as $name => $arguments) {
+            foreach ($arguments as $position => $kinds) {
+                $kinds = Kind::fromNames($kinds);
+                if (0 !== ($kinds & Kind::PATH)) {
+                    $kinds |= Kind::ARCHIVE;
+                }
+                $this->call($name)->sinks[$position] = $kinds;
+            }
+        }
+        foreach ($sanitizers as $name => $kinds) {
+            $kinds = Kind::fromNames($kinds);
+            if (0 !== ($kinds & Kind::PATH)) {
+                $kinds |= Kind::ARCHIVE;
+            }
+            $this->call($name)->sanitizes = $kinds;
+        }
+        foreach ($passes as $name => $positions) {
+            $this->call($name)->passes = $positions;
+        }
+        foreach ($writes as $name => $arguments) {
+            $this->call($name)->writes = $arguments;
+        }
+        foreach ($reads as $name) {
+            $this->call($name)->reads = true;
+        }
+    }
+
+    public function variable(string $name): int
+    {
+        return $this->variables[$name] ?? 0;
+    }
+
+    /**
+     * @param list<string> $classes the class and its ancestors
+     */
+    public function property(array $classes, string $name): int
+    {
+        foreach ($classes as $class) {
+            $kinds = $this->properties[strtolower($class).'::$'.strtolower($name)] ?? 0;
+            if (0 !== $kinds) {
+                return $kinds;
+            }
+        }
+
+        return 0;
+    }
+
+    public function function(string $name): ?CallSpecification
+    {
+        return $this->calls[strtolower($name)] ?? null;
+    }
+
+    public function hasMethod(string $name): bool
+    {
+        return isset($this->methods[strtolower($name)]);
+    }
+
+    /**
+     * @param list<string> $classes the class and its ancestors
+     */
+    public function method(array $classes, string $name): ?CallSpecification
+    {
+        $name = strtolower($name);
+        foreach ($classes as $class) {
+            $call = $this->calls[strtolower($class).'::'.$name] ?? null;
+            if (null !== $call) {
+                return $call;
+            }
+        }
+
+        return null;
+    }
+
+    private function call(string $name): CallSpecification
+    {
+        if ('()' !== substr($name, -2)) {
+            throw new InvalidArgumentException(sprintf('"%s" is not valid: write "$variable", "Class::$property", "function()" or "Class::method()".', $name));
+        }
+
+        $key = strtolower(ltrim(substr($name, 0, -2), '\\'));
+        $position = strpos($key, '::');
+        if (false !== $position) {
+            $this->methods[substr($key, $position + 2)] = true;
+        }
+
+        return $this->calls[$key] ?? $this->calls[$key] = new CallSpecification();
+    }
+}

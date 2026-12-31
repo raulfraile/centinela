@@ -1,0 +1,1319 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Scalar;
+use PhpParser\Node\Stmt;
+
+/**
+ * Walks the body of a function in order, keeping what each variable carries, and writes its summary.
+ */
+final class Interpreter
+{
+    private const ALL = Kind::INPUT | Kind::ARCHIVE;
+    private const FILES = Kind::PATH | Kind::ARCHIVE | Kind::INCLUDE;
+    private const MAX_ITERATIONS = 4;
+    private const MAX_CLOSURES = 4;
+
+    /** Functions whose result has the same keys as their arguments */
+    private const KEEP_KEYS = [
+        'array_merge()' => true, 'array_replace()' => true, 'array_filter()' => true, 'array_intersect_key()' => true,
+        'array_diff_key()' => true, 'array_map()' => true, 'array_change_key_case()' => true,
+    ];
+
+    /** Functions that call their first or second argument with the elements of the others */
+    private const HIGHER_ORDER = [
+        'array_map()' => 0, 'array_filter()' => 1, 'array_walk()' => 1, 'array_reduce()' => 1, 'usort()' => 1,
+        'uasort()' => 1, 'preg_replace_callback()' => 1, 'call_user_func()' => 0, 'call_user_func_array()' => 0,
+    ];
+
+    /** Keys of $_FILES that PHP writes */
+    private const SAFE_FILE_KEYS = ['tmp_name' => true, 'size' => true, 'error' => true];
+
+    private Specification $specification;
+    private Facts $facts;
+    private Summary $summary;
+    private string $file;
+
+    /** @var array<int, string> names of the parameters by reference */
+    private array $references = [];
+    /** @var list<array{list<State>, list<State>}> states at each break and continue of the open loops */
+    private array $loops = [];
+    /** @var list<Taint> results of the open closures */
+    private array $closureResults = [];
+    /** @var array<string, Expr\Closure|Expr\ArrowFunction> */
+    private array $closures = [];
+
+    public function __construct(Specification $specification, Facts $facts, string $function, string $file)
+    {
+        $this->specification = $specification;
+        $this->facts = $facts;
+        $this->file = $file;
+        $this->summary = new Summary($function, $file);
+    }
+
+    /**
+     * @param array<Stmt>          $statements
+     * @param array<Node\Param>    $parameters
+     * @param array<string, Taint> $input      what the framework gives to the parameters, by name
+     */
+    public function run(array $statements, array $parameters = [], array $input = []): Summary
+    {
+        $state = new State();
+        $references = [];
+        foreach (array_values($parameters) as $position => $parameter) {
+            if (!$parameter->var instanceof Expr\Variable || !is_string($parameter->var->name)) {
+                continue;
+            }
+            $name = $parameter->var->name;
+            $taint = Taint::from(new Origin(Origin::PARAMETER, (string) $position, self::ALL));
+            $state->values[$name] = isset($input[$name]) ? $taint->union($input[$name]) : $taint;
+            if ($parameter->byRef) {
+                $references[$position] = $name;
+            }
+        }
+
+        $this->references = $references;
+        $this->execute($statements, $state);
+        if (!$state->dead) {
+            $this->leave($state);
+        }
+
+        return $this->summary;
+    }
+
+    /**
+     * Notes down the parameters by reference, at each way out of the function.
+     */
+    private function leave(State $state): void
+    {
+        foreach ($this->references as $position => $name) {
+            $this->summary->addResult((string) $position, $state->values[$name] ?? Taint::none());
+        }
+    }
+
+    public function addProperty(string $property, Taint $taint): void
+    {
+        $this->summary->addProperty($property, $taint);
+    }
+
+    /**
+     * @param array<Stmt> $statements
+     */
+    private function execute(array $statements, State $state): void
+    {
+        foreach ($statements as $statement) {
+            if ($state->dead) {
+                return;
+            }
+            $this->statement($statement, $state);
+        }
+    }
+
+    private function statement(Stmt $node, State $state): void
+    {
+        if ($node instanceof Stmt\Expression) {
+            $this->evaluate($node->expr, $state);
+        } elseif ($node instanceof Stmt\Echo_) {
+            foreach ($node->exprs as $expression) {
+                $this->output($expression, $this->evaluate($expression, $state), 'echo', $state);
+            }
+        } elseif ($node instanceof Stmt\Return_) {
+            $taint = null !== $node->expr ? $this->evaluate($node->expr, $state) : Taint::none();
+            if ([] !== $this->closureResults) {
+                $last = count($this->closureResults) - 1;
+                $this->closureResults[$last] = $this->closureResults[$last]->union($taint);
+            } else {
+                $this->summary->addResult('r', $taint);
+                $this->leave($state);
+            }
+            $state->dead = true;
+        } elseif ($node instanceof Stmt\If_) {
+            $this->ifStatement($node, $state);
+        } elseif ($node instanceof Stmt\Foreach_) {
+            $this->foreachStatement($node, $state);
+        } elseif ($node instanceof Stmt\While_) {
+            $this->loop($state, [$node->cond], $node->stmts, []);
+        } elseif ($node instanceof Stmt\For_) {
+            foreach ($node->init as $expression) {
+                $this->evaluate($expression, $state);
+            }
+            $this->loop($state, $node->cond, $node->stmts, $node->loop);
+        } elseif ($node instanceof Stmt\Do_) {
+            $this->loop($state, [], $node->stmts, [$node->cond], $node->cond);
+        } elseif ($node instanceof Stmt\Switch_) {
+            $this->switchStatement($node, $state);
+        } elseif ($node instanceof Stmt\TryCatch) {
+            $this->tryStatement($node, $state);
+        } elseif ($node instanceof Stmt\Break_ || $node instanceof Stmt\Continue_) {
+            $level = $node->num instanceof Scalar\Int_ ? $node->num->value : 1;
+            $loop = count($this->loops) - $level;
+            if (isset($this->loops[$loop])) {
+                $this->loops[$loop][$node instanceof Stmt\Break_ ? 0 : 1][] = clone $state;
+            }
+            $state->dead = true;
+        } elseif ($node instanceof Stmt\Unset_) {
+            foreach ($node->vars as $variable) {
+                $this->assign($variable, Taint::none(), $state, false);
+            }
+        } elseif ($node instanceof Stmt\Static_) {
+            foreach ($node->vars as $variable) {
+                $this->assign($variable->var, Taint::none(), $state);
+            }
+        } elseif ($node instanceof Stmt\Namespace_ || $node instanceof Stmt\Declare_ || $node instanceof Stmt\Block) {
+            $this->execute($node->stmts ?? [], $state);
+        }
+    }
+
+    private function ifStatement(Stmt\If_ $node, State $state): void
+    {
+        $result = new State();
+        $result->dead = true;
+
+        $branches = [[$node->cond, $node->stmts]];
+        foreach ($node->elseifs as $elseif) {
+            $branches[] = [$elseif->cond, $elseif->stmts];
+        }
+        foreach ($branches as [$condition, $statements]) {
+            $this->evaluate($condition, $state);
+            $branch = clone $state;
+            $this->assume($condition, true, $branch);
+            $this->execute($statements, $branch);
+            $result->join($branch);
+            $this->assume($condition, false, $state);
+        }
+        if (null !== $node->else) {
+            $this->execute($node->else->stmts, $state);
+        }
+        $result->join($state);
+
+        $this->replace($state, $result);
+    }
+
+    private function foreachStatement(Stmt\Foreach_ $node, State $state): void
+    {
+        $subject = $this->evaluate($node->expr, $state);
+        $keys = Taint::none();
+        foreach ($subject->origins() as $origin) {
+            if (Origin::SOURCE === $origin->type) {
+                $keys = $keys->union(Taint::from($origin));
+            }
+        }
+
+        $this->loop($state, [], $node->stmts, [], null, function (State $body) use ($node, $subject, $keys): void {
+            $this->assign($node->valueVar, $subject->read(null), $body);
+            if (null !== $node->keyVar) {
+                $this->assign($node->keyVar, $keys, $body);
+            }
+        });
+    }
+
+    /**
+     * Repeats the body until nothing changes.
+     *
+     * @param array<Expr>                 $conditions the last one decides
+     * @param array<Stmt>                 $statements
+     * @param array<Expr>                 $after      expressions that run after the body
+     * @param Expr|null                   $until      condition at the end of the body, whose body always runs once
+     * @param (callable(State): void)|null $start      runs before the body
+     */
+    private function loop(State $state, array $conditions, array $statements, array $after, ?Expr $until = null, ?callable $start = null): void
+    {
+        $decisive = [] !== $conditions ? end($conditions) : null;
+        $breaks = [];
+        $exit = new State();
+        for ($i = 0; $i < self::MAX_ITERATIONS; ++$i) {
+            $before = $state->signature();
+
+            foreach ($conditions as $condition) {
+                $this->evaluate($condition, $state);
+            }
+            $exit = clone $state;
+            $body = clone $state;
+            if (null !== $decisive) {
+                $this->assume($decisive, true, $body);
+                $this->assume($decisive, false, $exit);
+                if (self::isTrue($decisive)) {
+                    $exit->dead = true;
+                }
+            }
+            if (null !== $start) {
+                $start($body);
+            }
+
+            $this->loops[] = [[], []];
+            $this->execute($statements, $body);
+            /** @var array{list<State>, list<State>} $jumps */
+            $jumps = array_pop($this->loops);
+            foreach ($jumps[1] as $continue) {
+                $body->join($continue);
+            }
+            if (!$body->dead) {
+                foreach ($after as $expression) {
+                    $this->evaluate($expression, $body);
+                }
+            }
+            $breaks = $jumps[0];
+            if (null !== $until) {
+                $exit = clone $body;
+                $this->assume($until, false, $exit);
+            }
+
+            $state->join($body);
+            if ($state->signature() === $before) {
+                break;
+            }
+        }
+
+        foreach ($breaks as $break) {
+            $exit->join($break);
+        }
+        $this->replace($state, $exit);
+    }
+
+    private function switchStatement(Stmt\Switch_ $node, State $state): void
+    {
+        $this->evaluate($node->cond, $state);
+        $this->loops[] = [[], []];
+        $body = new State();
+        $body->dead = true;
+        $default = false;
+        foreach ($node->cases as $case) {
+            if (null === $case->cond) {
+                $default = true;
+            } else {
+                $this->evaluate($case->cond, $state);
+            }
+            $body->join(clone $state);
+            $this->execute($case->stmts, $body);
+        }
+        if (!$default) {
+            $body->join($state);
+        }
+        /** @var array{list<State>, list<State>} $jumps */
+        $jumps = array_pop($this->loops);
+        foreach (array_merge($jumps[0], $jumps[1]) as $jump) {
+            $body->join($jump);
+        }
+
+        $this->replace($state, $body);
+    }
+
+    private function tryStatement(Stmt\TryCatch $node, State $state): void
+    {
+        // An exception may come from any of the statements
+        $thrown = clone $state;
+        foreach ($node->stmts as $statement) {
+            if ($state->dead) {
+                break;
+            }
+            $this->statement($statement, $state);
+            $thrown->join($state);
+        }
+
+        $result = clone $state;
+        foreach ($node->catches as $catch) {
+            $branch = clone $thrown;
+            if (null !== $catch->var) {
+                $this->assign($catch->var, Taint::none(), $branch);
+            }
+            $this->execute($catch->stmts, $branch);
+            $result->join($branch);
+        }
+
+        if (null !== $node->finally) {
+            $dead = $result->dead;
+            if ($dead) {
+                $result = $thrown;
+            }
+            $this->execute($node->finally->stmts, $result);
+            $result->dead = $result->dead || $dead;
+        }
+
+        $this->replace($state, $result);
+    }
+
+    private function evaluate(Expr $node, State $state): Taint
+    {
+        $taint = $this->expression($node, $state);
+
+        return $this->facts->isSafe($node) ? Taint::none() : $taint;
+    }
+
+    private function expression(Expr $node, State $state): Taint
+    {
+        if ($node instanceof Scalar\InterpolatedString) {
+            $taint = Taint::none();
+            foreach ($node->parts as $part) {
+                if ($part instanceof Expr) {
+                    $taint = $taint->union($this->evaluate($part, $state)->flat());
+                }
+            }
+
+            return $this->withPrefix($taint, $this->prefix($node));
+        }
+        if ($node instanceof Scalar || $node instanceof Expr\ConstFetch) {
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Variable) {
+            if (!is_string($node->name)) {
+                $this->evaluate($node->name, $state);
+
+                return Taint::none();
+            }
+
+            return $state->values[$node->name] ?? $this->superglobal($node->name, $node);
+        }
+        if ($node instanceof Expr\ArrayDimFetch) {
+            return $this->element($node, $state);
+        }
+        if ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch || $node instanceof Expr\StaticPropertyFetch) {
+            return $this->property($node, $state);
+        }
+        if ($node instanceof Expr\Assign || $node instanceof Expr\AssignRef) {
+            if ($node->expr instanceof Expr\Closure || $node->expr instanceof Expr\ArrowFunction) {
+                if ($node->var instanceof Expr\Variable && is_string($node->var->name)) {
+                    $this->closures[$node->var->name] = $node->expr;
+                }
+            }
+            $taint = $this->evaluate($node->expr, $state);
+            $this->assign($node->var, $taint, $state);
+
+            return $taint;
+        }
+        if ($node instanceof Expr\AssignOp) {
+            return $this->assignOperation($node, $state);
+        }
+        if ($node instanceof Expr\BinaryOp) {
+            return $this->operation($node, $state);
+        }
+        if ($node instanceof Expr\CallLike) {
+            return $this->call($node, $state);
+        }
+        if ($node instanceof Expr\Array_) {
+            return $this->arrayLiteral($node, $state);
+        }
+        if ($node instanceof Expr\Ternary) {
+            $condition = $this->evaluate($node->cond, $state);
+            $else = clone $state;
+            $this->assume($node->cond, true, $state);
+            $this->assume($node->cond, false, $else);
+            $taint = null !== $node->if ? $this->evaluate($node->if, $state) : $condition;
+            $taint = $taint->union($this->evaluate($node->else, $else));
+            $state->join($else);
+
+            return $taint;
+        }
+        if ($node instanceof Expr\Match_) {
+            return $this->matchExpression($node, $state);
+        }
+        if ($node instanceof Expr\Cast) {
+            $taint = $this->evaluate($node->expr, $state);
+
+            return $node instanceof Expr\Cast\String_ || $node instanceof Expr\Cast\Array_ || $node instanceof Expr\Cast\Object_ ? $taint : Taint::none();
+        }
+        if ($node instanceof Expr\ErrorSuppress || $node instanceof Expr\Clone_) {
+            return $this->evaluate($node->expr, $state);
+        }
+        if ($node instanceof Expr\Print_) {
+            $this->output($node->expr, $this->evaluate($node->expr, $state), 'print', $state);
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Exit_) {
+            if (null !== $node->expr) {
+                $this->output($node->expr, $this->evaluate($node->expr, $state), 'exit', $state);
+            }
+            $state->dead = true;
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Throw_) {
+            $this->evaluate($node->expr, $state);
+            $state->dead = true;
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Include_) {
+            $this->sink($node, 'include', Kind::INCLUDE, $this->evaluate($node->expr, $state));
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Eval_) {
+            $this->sink($node, 'eval', Kind::EVAL, $this->evaluate($node->expr, $state));
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\ShellExec) {
+            foreach ($node->parts as $part) {
+                if ($part instanceof Expr) {
+                    $this->sink($part, 'the backtick operator', Kind::SHELL, $this->evaluate($part, $state));
+                }
+            }
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
+            $this->closure($node, [], $state);
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\Yield_ || $node instanceof Expr\YieldFrom) {
+            $value = $node instanceof Expr\Yield_ ? $node->value : $node->expr;
+            if (null !== $value) {
+                $taint = $this->evaluate($value, $state)->flat();
+                if ([] === $this->closureResults) {
+                    $this->summary->addResult('r', $taint);
+                }
+            }
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\BooleanNot || $node instanceof Expr\UnaryMinus || $node instanceof Expr\UnaryPlus || $node instanceof Expr\BitwiseNot || $node instanceof Expr\Instanceof_ || $node instanceof Expr\Empty_) {
+            $this->evaluate($node->expr, $state);
+        }
+
+        return Taint::none();
+    }
+
+    private function superglobal(string $name, Expr $node): Taint
+    {
+        $kinds = $this->specification->variable($name);
+
+        return 0 === $kinds ? Taint::none() : $this->source('$'.$name, $kinds, $node);
+    }
+
+    private function source(string $label, int $kinds, Expr $node): Taint
+    {
+        return Taint::from(new Origin(Origin::SOURCE, $label, $kinds, [], [[$this->file, $node->getStartLine(), $label]]));
+    }
+
+    private function element(Expr\ArrayDimFetch $node, State $state): Taint
+    {
+        $subject = $this->evaluate($node->var, $state);
+        if (null === $node->dim) {
+            return $subject;
+        }
+        $this->evaluate($node->dim, $state);
+        $key = $this->constant($node->dim);
+        $taint = $subject->read($key);
+        if (null === $key || $taint->isEmpty()) {
+            return $taint;
+        }
+
+        return $taint->map(static function (Origin $origin) use ($key): Taint {
+            if (Origin::SOURCE === $origin->type) {
+                if ('$_FILES' === $origin->id && isset(self::SAFE_FILE_KEYS[$key])) {
+                    return Taint::none();
+                }
+                // Most of $_SERVER comes from the server, not from the client
+                if ('$_SERVER' === $origin->id && 0 === preg_match('/^(?:HTTP_|REQUEST_URI$|QUERY_STRING$|PATH_INFO$|ORIG_PATH_INFO$|PHP_SELF$|PATH_TRANSLATED$|PHP_AUTH_)/', $origin->path[0] ?? $key)) {
+                    return Taint::none();
+                }
+            }
+
+            return Taint::from($origin);
+        });
+    }
+
+    /**
+     * @param Expr\PropertyFetch|Expr\NullsafePropertyFetch|Expr\StaticPropertyFetch $node
+     */
+    private function property(Expr $node, State $state): Taint
+    {
+        $object = Taint::none();
+        if (!$node instanceof Expr\StaticPropertyFetch) {
+            $object = $this->evaluate($node->var, $state);
+        }
+
+        $name = self::propertyKey($node);
+        if (null !== $name && isset($state->values[$name])) {
+            return $state->values[$name];
+        }
+
+        $property = $this->facts->property($node);
+        if (null === $property) {
+            // An object without a known class, such as the one of json_decode()
+            return $node->name instanceof Node\Identifier && !$node instanceof Expr\StaticPropertyFetch ? $object->read($node->name->name) : Taint::none();
+        }
+
+        $source = $this->facts->propertySource($node);
+        if (0 !== $source) {
+            return $this->source(substr((string) strrchr('\\'.$property, '\\'), 1), $source, $node);
+        }
+
+        return Taint::from(new Origin(Origin::PROPERTY, $property, self::ALL));
+    }
+
+    private function assignOperation(Expr\AssignOp $node, State $state): Taint
+    {
+        $before = $this->evaluate($node->var, $state);
+        if ($node instanceof Expr\AssignOp\Coalesce) {
+            $branch = clone $state;
+            $taint = $before->union($this->evaluate($node->expr, $branch));
+            $state->join($branch);
+        } else {
+            $taint = $this->evaluate($node->expr, $state);
+            if ($node instanceof Expr\AssignOp\Concat) {
+                $taint = $before->flat()->union($this->withPrefix($taint->flat(), $this->prefix($node->var)));
+            } elseif ($node instanceof Expr\AssignOp\Plus) {
+                $taint = $before->union($taint);
+            } else {
+                $taint = Taint::none();
+            }
+        }
+        $this->assign($node->var, $taint, $state);
+
+        return $taint;
+    }
+
+    private function operation(Expr\BinaryOp $node, State $state): Taint
+    {
+        $left = $this->evaluate($node->left, $state);
+
+        $and = $node instanceof Expr\BinaryOp\BooleanAnd || $node instanceof Expr\BinaryOp\LogicalAnd;
+        if ($and || $node instanceof Expr\BinaryOp\BooleanOr || $node instanceof Expr\BinaryOp\LogicalOr) {
+            // The right side may not run
+            $branch = clone $state;
+            $this->assume($node->left, $and, $branch);
+            $this->evaluate($node->right, $branch);
+            $this->assume($node->left, !$and, $state);
+            $state->join($branch);
+
+            return Taint::none();
+        }
+        if ($node instanceof Expr\BinaryOp\Coalesce) {
+            $branch = clone $state;
+            $right = $this->evaluate($node->right, $branch);
+            $state->join($branch);
+
+            return $left->union($right);
+        }
+
+        $right = $this->evaluate($node->right, $state);
+        if ($node instanceof Expr\BinaryOp\Concat) {
+            return $this->withPrefix($left->flat()->union($right->flat()), $this->prefix($node));
+        }
+
+        // The union of two arrays, unless one of them is a number
+        return $node instanceof Expr\BinaryOp\Plus && !$this->isNumber($node->left) && !$this->isNumber($node->right) ? $left->union($right) : Taint::none();
+    }
+
+    private function isNumber(Expr $node): bool
+    {
+        return $node instanceof Scalar\Int_ || $node instanceof Scalar\Float_ || $this->facts->isSafe($node);
+    }
+
+    private function arrayLiteral(Expr\Array_ $node, State $state): Taint
+    {
+        $taint = Taint::none();
+        $next = 0;
+        foreach ($node->items as $item) {
+            $value = $this->evaluate($item->value, $state);
+            if ($item->unpack) {
+                $taint = $taint->union($value);
+                continue;
+            }
+            if (null === $item->key) {
+                $taint = $taint->write((string) $next++, $value);
+                continue;
+            }
+            $this->evaluate($item->key, $state);
+            $key = $this->constant($item->key);
+            if (null !== $key && ctype_digit($key)) {
+                $next = (int) $key + 1;
+            }
+            $taint = $taint->write($key, $value);
+        }
+
+        return $taint;
+    }
+
+    private function matchExpression(Expr\Match_ $node, State $state): Taint
+    {
+        $this->evaluate($node->cond, $state);
+        $result = Taint::none();
+        $end = new State();
+        $end->dead = true;
+        foreach ($node->arms as $arm) {
+            $branch = clone $state;
+            foreach ($arm->conds ?? [] as $condition) {
+                $this->evaluate($condition, $branch);
+                if (1 === count($arm->conds ?? [])) {
+                    $this->assume($condition, true, $branch);
+                }
+            }
+            $taint = $this->evaluate($arm->body, $branch);
+            if (!$branch->dead) {
+                $result = $result->union($taint);
+            }
+            $end->join($branch);
+        }
+        $this->replace($state, $end);
+
+        return $result;
+    }
+
+    /**
+     * @param Expr\Closure|Expr\ArrowFunction $node
+     * @param list<Taint>                     $arguments
+     */
+    private function closure(Expr $node, array $arguments, State $state): Taint
+    {
+        if (count($this->closureResults) >= self::MAX_CLOSURES) {
+            return Taint::none();
+        }
+
+        $inner = new State();
+        $inner->plain = $state->plain;
+        if ($node instanceof Expr\ArrowFunction) {
+            $inner->values = $state->values;
+        } else {
+            foreach ($node->uses as $use) {
+                if (is_string($use->var->name)) {
+                    $inner->values[$use->var->name] = $state->values[$use->var->name] ?? Taint::none();
+                }
+            }
+        }
+        foreach (array_values($node->params) as $position => $parameter) {
+            if ($parameter->var instanceof Expr\Variable && is_string($parameter->var->name)) {
+                $inner->values[$parameter->var->name] = $arguments[$position] ?? Taint::none();
+            }
+        }
+
+        $loops = $this->loops;
+        $this->loops = [];
+        $this->closureResults[] = Taint::none();
+        if ($node instanceof Expr\ArrowFunction) {
+            $taint = $this->evaluate($node->expr, $inner);
+        } else {
+            $this->execute($node->stmts, $inner);
+            $taint = Taint::none();
+        }
+        $taint = $taint->union(array_pop($this->closureResults) ?? Taint::none());
+        $this->loops = $loops;
+
+        if ($node instanceof Expr\Closure) {
+            foreach ($node->uses as $use) {
+                if ($use->byRef && is_string($use->var->name) && isset($inner->values[$use->var->name])) {
+                    $state->values[$use->var->name] = ($state->values[$use->var->name] ?? Taint::none())->union($inner->values[$use->var->name]);
+                }
+            }
+        }
+
+        return $taint;
+    }
+
+    private function call(Expr\CallLike $node, State $state): Taint
+    {
+        $object = Taint::none();
+        if ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) {
+            $object = $this->evaluate($node->var, $state);
+            if ($node->name instanceof Expr) {
+                $this->sink($node->name, 'a dynamic method call', Kind::CALLABLE, $this->evaluate($node->name, $state));
+            }
+        } elseif ($node instanceof Expr\FuncCall && $node->name instanceof Expr) {
+            $name = $this->evaluate($node->name, $state);
+            $this->sink($node->name, 'a dynamic function call', Kind::CALLABLE, $name);
+        }
+        if ($node->isFirstClassCallable()) {
+            return Taint::none();
+        }
+
+        $fact = $this->facts->call($node);
+        $arguments = array_values($node->getArgs());
+        $values = [];
+        foreach ($arguments as $position => $argument) {
+            $values[$position] = $this->evaluate($argument->value, $state);
+        }
+
+        if ($node instanceof Expr\FuncCall && $node->name instanceof Expr) {
+            $closure = $node->name instanceof Expr\Variable && is_string($node->name->name) ? $this->closures[$node->name->name] ?? null : $node->name;
+
+            return $closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction ? $this->closure($closure, $values, $state) : Taint::none();
+        }
+        if (null === $fact) {
+            return Taint::none();
+        }
+
+        // By the position of the parameter
+        $taints = [];
+        $nodes = [];
+        foreach ($values as $position => $value) {
+            $parameter = $fact->positions[$position] ?? $position;
+            if ($arguments[$position]->unpack) {
+                $value = $value->flat();
+                foreach ([$parameter, $parameter + 1, $parameter + 2] as $target) {
+                    $taints[$target] = isset($taints[$target]) ? $taints[$target]->union($value) : $value;
+                }
+                continue;
+            }
+            $taints[$parameter] = $value;
+            $nodes[$parameter] = $arguments[$position]->value;
+        }
+
+        if (null !== $fact->specification) {
+            $result = $this->knownCall($node, $fact, $fact->specification, $taints, $nodes, $object, $state);
+        } else {
+            $result = $this->analysedCall($node, $fact, $taints, $nodes, $state);
+        }
+
+        $result = $this->higherOrder($fact->label, $arguments, $taints, $result, $state);
+        if ($fact->never) {
+            $state->dead = true;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<int, Taint> $taints
+     * @param array<int, Expr>  $nodes
+     */
+    private function knownCall(Expr\CallLike $node, CallFact $fact, CallSpecification $specification, array $taints, array $nodes, Taint $object, State $state): Taint
+    {
+        foreach ($specification->sinks as $position => $kinds) {
+            foreach ('*' === $position ? array_keys($taints) : [$position] as $argument) {
+                $taint = 'this' === $argument ? $object : $taints[$argument] ?? Taint::none();
+                if ($taint->isEmpty()) {
+                    continue;
+                }
+                $allowed = $kinds;
+                if (0 !== ($kinds & Kind::HTML) && ($state->plain || $this->hasPlainContentType($nodes))) {
+                    $allowed &= ~Kind::HTML;
+                }
+                $this->sink($nodes[$argument] ?? $node, $fact->label, $allowed, $taint);
+            }
+        }
+
+        if ('header()' === $fact->label && isset($nodes[0])) {
+            $this->header($nodes[0], $taints[0] ?? Taint::none(), $state);
+        }
+
+        $result = Taint::none();
+        if (0 !== $specification->source) {
+            $result = $this->source($fact->label, $specification->source, $node);
+        }
+        if ($specification->reads) {
+            $key = isset($nodes[0]) ? $this->constant($nodes[0]) : null;
+            $result = $result->union($object->read($key))->union($taints[1] ?? Taint::none());
+        }
+        if (null !== $specification->sanitizes) {
+            $result = $result->union(($taints[0] ?? Taint::none())->remove($specification->sanitizes));
+        }
+        foreach ($this->passed($fact, $specification->passes, $taints, $nodes) as $position) {
+            $result = $result->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
+        }
+        if (!isset(self::KEEP_KEYS[$fact->label]) && !$specification->reads) {
+            $result = $result->flat();
+        }
+        if ('realpath()' === $fact->label) {
+            $result = $result->asCanonical();
+        } elseif ('sprintf()' === $fact->label && isset($nodes[0])) {
+            $format = $this->constant($nodes[0]);
+            if (null !== $format) {
+                $result = $this->withPrefix($result, substr($format, 0, strcspn($format, '%')));
+            }
+        } elseif ('compact()' === $fact->label) {
+            foreach ($nodes as $argument) {
+                $name = $this->constant($argument);
+                if (null !== $name) {
+                    $result = $result->write($name, $state->values[$name] ?? Taint::none());
+                }
+            }
+        }
+
+        foreach ($specification->writes as $target => $positions) {
+            if (!isset($nodes[$target])) {
+                continue;
+            }
+            $value = Taint::none();
+            foreach ($positions as $position) {
+                $value = $value->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
+            }
+            $this->assign($nodes[$target], $value->flat(), $state);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Arguments that end in the result.
+     *
+     * @param list<array-key>   $positions
+     * @param array<int, Taint> $taints
+     * @param array<int, Expr>  $nodes
+     *
+     * @return list<array-key>
+     */
+    private function passed(CallFact $fact, array $positions, array $taints, array $nodes): array
+    {
+        if ('sprintf()' === $fact->label && isset($nodes[0])) {
+            $format = $this->constant($nodes[0]);
+            if (null !== $format && [] === array_filter($nodes, static fn (Expr $node): bool => $node instanceof Expr\Array_)) {
+                return self::textArguments($format);
+            }
+        }
+
+        return ['*'] === $positions ? array_keys($taints) : $positions;
+    }
+
+    /**
+     * Arguments of sprintf() that are written as text. A %d cannot carry anything.
+     *
+     * @return list<int>
+     */
+    private static function textArguments(string $format): array
+    {
+        preg_match_all("/%(?:%|(?:(\\d+)\\$)?[-+0 ]*(?:'.)?[-+0 ]*\\d*(?:\\.\\d+)?([a-zA-Z]))/", $format, $matches, PREG_SET_ORDER);
+        $positions = [];
+        $next = 1;
+        foreach ($matches as $match) {
+            if (!isset($match[2])) {
+                continue;
+            }
+            $position = '' !== $match[1] ? (int) $match[1] : $next++;
+            if ('s' === $match[2]) {
+                $positions[] = $position;
+            }
+        }
+
+        return $positions;
+    }
+
+    /**
+     * @param array<int, Taint> $taints
+     * @param array<int, Expr>  $nodes
+     */
+    private function analysedCall(Expr\CallLike $node, CallFact $fact, array $taints, array $nodes, State $state): Taint
+    {
+        if ([] === $fact->callees) {
+            return Taint::none();
+        }
+
+        if (null !== $fact->variadic) {
+            $rest = Taint::none();
+            foreach ($taints as $position => $taint) {
+                if ($position >= $fact->variadic) {
+                    $rest = $rest->write((string) ($position - $fact->variadic), $taint);
+                    unset($taints[$position]);
+                }
+            }
+            $taints[$fact->variadic] = $rest;
+        }
+
+        $id = $node->getStartFilePos().'-'.$node->getEndFilePos();
+        $this->summary->addCall($id, $fact->callees, $fact->label, $node->getStartLine(), array_filter($taints, static fn (Taint $taint): bool => !$taint->isEmpty()));
+
+        // The method may change the properties of the object
+        if (($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) && $node->var instanceof Expr\Variable && is_string($node->var->name)) {
+            $state->forgetProperties($node->var->name);
+        } elseif ($node instanceof Expr\StaticCall) {
+            $state->forgetProperties('this');
+        }
+
+        foreach ($fact->references as $position => $unused) {
+            if (isset($nodes[$position])) {
+                $this->assign($nodes[$position], Taint::from(new Origin(Origin::CALL, $id.':'.$position, self::ALL)), $state);
+            }
+        }
+
+        return $node instanceof Expr\New_ ? Taint::none() : Taint::from(new Origin(Origin::CALL, $id.':r', self::ALL));
+    }
+
+    /**
+     * @param list<Node\Arg>    $arguments
+     * @param array<int, Taint> $taints
+     */
+    private function higherOrder(string $label, array $arguments, array $taints, Taint $result, State $state): Taint
+    {
+        $position = self::HIGHER_ORDER[$label] ?? null;
+        if (null === $position || !isset($arguments[$position])) {
+            return $result;
+        }
+        $closure = $arguments[$position]->value;
+        if ($closure instanceof Expr\Variable && is_string($closure->name)) {
+            $closure = $this->closures[$closure->name] ?? null;
+        }
+        if (!$closure instanceof Expr\Closure && !$closure instanceof Expr\ArrowFunction) {
+            return $result;
+        }
+
+        unset($taints[$position]);
+        $elements = [];
+        foreach ($taints as $taint) {
+            $elements[] = $taint->flat();
+        }
+        if ('array_reduce()' === $label || 'usort()' === $label || 'uasort()' === $label) {
+            $elements = [$elements[0] ?? Taint::none(), $elements[0] ?? Taint::none()];
+        } elseif ('preg_replace_callback()' === $label) {
+            $elements = [$taints[2] ?? Taint::none()];
+        }
+        $value = $this->closure($closure, $elements, $state);
+
+        if ('array_map()' === $label || 'call_user_func()' === $label || 'call_user_func_array()' === $label) {
+            return $value->flat();
+        }
+
+        return 'array_reduce()' === $label || 'preg_replace_callback()' === $label ? $result->union($value->flat()) : $result;
+    }
+
+    private function assign(Expr $target, Taint $taint, State $state, bool $record = true): void
+    {
+        if ($target instanceof Expr\Variable) {
+            if (is_string($target->name)) {
+                $state->values[$target->name] = $taint;
+                $state->forgetProperties($target->name);
+            }
+        } elseif ($target instanceof Expr\ArrayDimFetch) {
+            $key = null;
+            if (null !== $target->dim) {
+                $this->evaluate($target->dim, $state);
+                $key = $this->constant($target->dim);
+            }
+            $this->assign($target->var, $this->current($target->var, $state)->write($key, $taint), $state, $record);
+        } elseif ($target instanceof Expr\PropertyFetch || $target instanceof Expr\NullsafePropertyFetch || $target instanceof Expr\StaticPropertyFetch) {
+            $name = self::propertyKey($target);
+            if (null !== $name) {
+                $state->values[$name] = $taint;
+            }
+            $property = $this->facts->property($target);
+            if ($record && null !== $property) {
+                $this->summary->addProperty($property, $taint);
+            }
+        } elseif ($target instanceof Expr\List_ || $target instanceof Expr\Array_) {
+            $next = 0;
+            foreach ($target->items as $item) {
+                if (null === $item) {
+                    ++$next;
+                    continue;
+                }
+                $key = null !== $item->key ? $this->constant($item->key) : (string) $next++;
+                $this->assign($item->value, $taint->read($key), $state, $record);
+            }
+        }
+    }
+
+    /**
+     * Taint of a variable that is going to be written.
+     */
+    private function current(Expr $node, State $state): Taint
+    {
+        if ($node instanceof Expr\Variable && is_string($node->name)) {
+            return $state->values[$node->name] ?? $this->superglobal($node->name, $node);
+        }
+        if ($node instanceof Expr\ArrayDimFetch) {
+            return $this->current($node->var, $state)->read(null !== $node->dim ? $this->constant($node->dim) : null);
+        }
+        $name = self::propertyKey($node);
+
+        return null !== $name ? $state->values[$name] ?? Taint::none() : Taint::none();
+    }
+
+    /**
+     * Applies what a condition says about the variables, such as a check against a list.
+     */
+    private function assume(Expr $node, bool $truth, State $state): void
+    {
+        if ($node instanceof Expr\BooleanNot) {
+            $this->assume($node->expr, !$truth, $state);
+        } elseif ($node instanceof Expr\BinaryOp\BooleanAnd || $node instanceof Expr\BinaryOp\LogicalAnd) {
+            if ($truth) {
+                $this->assume($node->left, true, $state);
+                $this->assume($node->right, true, $state);
+            }
+        } elseif ($node instanceof Expr\BinaryOp\BooleanOr || $node instanceof Expr\BinaryOp\LogicalOr) {
+            if (!$truth) {
+                $this->assume($node->left, false, $state);
+                $this->assume($node->right, false, $state);
+            }
+        } elseif ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\Equal) {
+            $this->assumeEqual($node, $truth, $state);
+        } elseif ($node instanceof Expr\BinaryOp\NotIdentical || $node instanceof Expr\BinaryOp\NotEqual) {
+            $this->assumeEqual($node, !$truth, $state);
+        } elseif ($node instanceof Expr\Isset_) {
+            if ($truth) {
+                foreach ($node->vars as $variable) {
+                    // isset(self::ALLOWED[$name])
+                    if ($variable instanceof Expr\ArrayDimFetch && null !== $variable->dim && $this->quiet($variable->var, $state)->isEmpty()) {
+                        $this->clean($variable->dim, self::ALL, $state);
+                    }
+                }
+            }
+        } elseif ($node instanceof Expr\FuncCall) {
+            $this->assumeCall($node, $truth, $state);
+        }
+    }
+
+    private function assumeEqual(Expr\BinaryOp $node, bool $truth, State $state): void
+    {
+        foreach ([[$node->left, $node->right], [$node->right, $node->left]] as [$value, $other]) {
+            $constant = self::literal($other);
+            if ($value instanceof Expr\FuncCall && null !== $constant) {
+                if ('0' === $constant && self::isFunction($value, ['strpos', 'stripos'])) {
+                    if ($truth) {
+                        $this->assumePrefix($value, $state);
+                    }
+                } elseif ('true' === $constant || '1' === $constant) {
+                    $this->assume($value, $truth, $state);
+                } elseif ('false' === $constant || '0' === $constant) {
+                    $this->assume($value, !$truth, $state);
+                }
+
+                return;
+            }
+            if ($truth && ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical) && $this->quiet($other, $state)->isEmpty()) {
+                $this->clean($value, self::ALL, $state);
+            }
+        }
+    }
+
+    private function assumeCall(Expr\FuncCall $node, bool $truth, State $state): void
+    {
+        if ($node->isFirstClassCallable()) {
+            return;
+        }
+        $arguments = array_values($node->getArgs());
+        if ([] === $arguments) {
+            return;
+        }
+
+        if ($truth) {
+            if (self::isFunction($node, ['ctype_alnum', 'ctype_alpha', 'ctype_digit', 'ctype_xdigit', 'is_numeric', 'is_int'])) {
+                $this->clean($arguments[0]->value, self::ALL, $state);
+            } elseif (isset($arguments[1]) && self::isFunction($node, ['in_array', 'array_key_exists', 'key_exists'])) {
+                if ($this->quiet($arguments[1]->value, $state)->isEmpty()) {
+                    $this->clean($arguments[0]->value, self::ALL, $state);
+                }
+            } elseif (isset($arguments[1]) && self::isFunction($node, ['preg_match'])) {
+                $pattern = $this->constant($arguments[0]->value);
+                if (null !== $pattern && self::isStrictPattern($pattern)) {
+                    $this->clean($arguments[1]->value, self::ALL, $state);
+                }
+            } elseif (self::isFunction($node, ['str_starts_with'])) {
+                $this->assumePrefix($node, $state);
+            }
+        } elseif (isset($arguments[1]) && self::isFunction($node, ['str_contains', 'strpos', 'strstr']) && '..' === $this->constant($arguments[1]->value)) {
+            $this->clean($arguments[0]->value, self::FILES, $state);
+        }
+    }
+
+    /**
+     * A path from realpath() that starts with a known directory is inside of it.
+     */
+    private function assumePrefix(Expr\FuncCall $node, State $state): void
+    {
+        $arguments = array_values($node->getArgs());
+        if (!isset($arguments[1])) {
+            return;
+        }
+        $value = $this->quiet($arguments[0]->value, $state);
+        if ($value->isCanonical() && $this->quiet($arguments[1]->value, $state)->isEmpty()) {
+            $this->clean($arguments[0]->value, self::FILES, $state);
+        }
+    }
+
+    /**
+     * Whether a pattern checks the whole text and only accepts characters that it names.
+     */
+    private static function isStrictPattern(string $pattern): bool
+    {
+        if (1 !== preg_match('/^\s*([^\sa-zA-Z0-9\\\\])(.*)([^\sa-zA-Z0-9\\\\])([a-zA-Z]*)$/s', $pattern, $parts) || false !== strpos($parts[4], 'm')) {
+            return false;
+        }
+        if (1 !== preg_match('/^(?:\^|\\\\A)(.*)(?:\$|\\\\z|\\\\Z)$/s', $parts[2], $body)) {
+            return false;
+        }
+        // Without what is escaped, and without the contents of the classes
+        $rest = (string) preg_replace('/\\\\[^SDW]/', '', $body[1]);
+        if (1 === preg_match('/\\\\[SDW]|\[\^/', $rest)) {
+            return false;
+        }
+        $rest = (string) preg_replace('/\[[^\]]*\]/', '', $rest);
+        if (false !== strpos($rest, '.')) {
+            return false;
+        }
+
+        do {
+            $rest = (string) preg_replace('/\([^()]*\)/', '', $rest, -1, $count);
+        } while ($count > 0);
+
+        return false === strpos($rest, '|');
+    }
+
+    private function clean(Expr $node, int $kinds, State $state): void
+    {
+        if ($node instanceof Expr\Assign) {
+            $node = $node->var;
+        }
+        if ($node instanceof Expr\Variable || $node instanceof Expr\ArrayDimFetch || $node instanceof Expr\PropertyFetch || $node instanceof Expr\StaticPropertyFetch) {
+            $this->assign($node, $this->quiet($node, $state)->remove($kinds), $state, false);
+        }
+    }
+
+    /**
+     * Evaluates an expression again, without its effects.
+     */
+    private function quiet(Expr $node, State $state): Taint
+    {
+        $summary = $this->summary;
+        $this->summary = new Summary('', $this->file);
+        $taint = $this->evaluate($node, clone $state);
+        $this->summary = $summary;
+
+        return $taint;
+    }
+
+    private function output(Expr $node, Taint $taint, string $label, State $state): void
+    {
+        if (!$state->plain) {
+            $this->sink($node, $label, Kind::HTML, $taint);
+        }
+    }
+
+    private function sink(Expr $node, string $label, int $kinds, Taint $taint): void
+    {
+        if (0 !== $kinds) {
+            $this->summary->addSink($node->getStartFilePos().$label, $label, $node->getStartLine(), $kinds, $taint);
+        }
+    }
+
+    private function header(Expr $node, Taint $taint, State $state): void
+    {
+        $text = $this->prefix($node);
+        if (1 === preg_match('~^\s*content-type\s*:~i', $text)) {
+            $state->plain = 0 === preg_match('~html|svg|xml~i', $text);
+        } elseif (1 === preg_match('~^\s*location\s*:\s*(.*)$~is', $text, $match)) {
+            $this->sink($node, 'header()', Kind::REDIRECT, $this->withPrefix($taint, $match[1]));
+        }
+    }
+
+    /**
+     * @param array<int, Expr> $nodes
+     */
+    private function hasPlainContentType(array $nodes): bool
+    {
+        foreach ($nodes as $node) {
+            if (!$node instanceof Expr\Array_) {
+                continue;
+            }
+            foreach ($node->items as $item) {
+                if (null !== $item->key && 'content-type' === strtolower((string) $this->constant($item->key))) {
+                    $type = $this->prefix($item->value);
+
+                    return '' !== $type && 0 === preg_match('~html|svg|xml~i', $type);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A fixed start of an address decides the host, and so what follows cannot change it.
+     */
+    private function withPrefix(Taint $taint, string $prefix): Taint
+    {
+        if ('' === $prefix || $taint->isEmpty()) {
+            return $taint;
+        }
+        if (1 === preg_match('~^https?://[^/?#\\\\@\s]+[/?#]~i', $prefix)) {
+            return $taint->remove(Kind::URL | Kind::REDIRECT | Kind::PATH);
+        }
+        if (1 === preg_match('~^(?:/[^/\\\\]|[a-z0-9_.-]*[?#]|[a-z0-9_.-]+/)~i', $prefix)) {
+            return $taint->remove(Kind::REDIRECT);
+        }
+
+        return $taint;
+    }
+
+    /**
+     * The text that an expression always starts with.
+     */
+    private function prefix(Expr $node): string
+    {
+        if ($node instanceof Expr\BinaryOp\Concat) {
+            $left = $this->constant($node->left);
+
+            return null !== $left ? $left.$this->prefix($node->right) : $this->prefix($node->left);
+        }
+        if ($node instanceof Scalar\InterpolatedString) {
+            $first = $node->parts[0] ?? null;
+
+            return $first instanceof Node\InterpolatedStringPart ? $first->value : '';
+        }
+
+        return $this->constant($node) ?? '';
+    }
+
+    private function constant(Expr $node): ?string
+    {
+        if ($node instanceof Scalar\String_) {
+            return $node->value;
+        }
+        if ($node instanceof Scalar\Int_) {
+            return (string) $node->value;
+        }
+        if ($node instanceof Expr\BinaryOp\Concat) {
+            $left = $this->constant($node->left);
+            $right = $this->constant($node->right);
+
+            return null !== $left && null !== $right ? $left.$right : null;
+        }
+
+        return $this->facts->constant($node);
+    }
+
+    private static function literal(Expr $node): ?string
+    {
+        if ($node instanceof Scalar\Int_) {
+            return (string) $node->value;
+        }
+        if ($node instanceof Expr\ConstFetch) {
+            $name = $node->name->toLowerString();
+
+            return 'true' === $name || 'false' === $name ? $name : null;
+        }
+
+        return null;
+    }
+
+    private static function isTrue(Expr $node): bool
+    {
+        return 'true' === self::literal($node) || '1' === self::literal($node);
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    private static function isFunction(Expr\FuncCall $node, array $names): bool
+    {
+        return $node->name instanceof Node\Name && in_array(strtolower($node->name->getLast()), $names, true);
+    }
+
+    /**
+     * Name of a property in the state, if it belongs to a variable or a class.
+     */
+    private static function propertyKey(Expr $node): ?string
+    {
+        if ($node instanceof Expr\StaticPropertyFetch) {
+            return $node->class instanceof Node\Name && $node->name instanceof Node\VarLikeIdentifier ? $node->class->toLowerString().'::'.$node->name->name : null;
+        }
+        if (($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) && $node->var instanceof Expr\Variable && is_string($node->var->name) && $node->name instanceof Node\Identifier) {
+            return $node->var->name.'->'.$node->name->name;
+        }
+
+        return null;
+    }
+
+    private function replace(State $state, State $new): void
+    {
+        $state->values = $new->values;
+        $state->dead = $new->dead;
+        $state->plain = $new->plain;
+    }
+}

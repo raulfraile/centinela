@@ -1,0 +1,354 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+/**
+ * Joins the summaries of all the functions, to follow the input from one to another.
+ *
+ * Each call uses the summary of the function with its own arguments, so callers do not affect each other.
+ *
+ * @phpstan-type Reach array{file: string, line: int, label: string, origin: Origin}
+ */
+final class Linker
+{
+    private const MAX_ROUNDS = 8;
+    /** Times that a function may be computed again, as a limit for strange recursions */
+    private const MAX_VISITS = 50;
+
+    /** @var array<string, Summary> */
+    private array $summaries = [];
+    /** @var array<string, list<string>> summaries of each function: a function may be declared twice */
+    private array $functions = [];
+    /** @var array<string, list<string>> classes that extend or implement each one, in lower case */
+    private array $descendants = [];
+    /** @var array<string, list<string>> */
+    private array $targets = [];
+
+    /** @var array<string, array<array-key, Taint>> results of each function, that depend only on its parameters */
+    private array $results = [];
+    /** @var array<string, array<string, Reach>> dangerous places that each parameter reaches */
+    private array $reaches = [];
+    /** @var array<string, array<string, Taint>> what each function writes in the properties */
+    private array $writes = [];
+    /** @var array<string, array<string, Taint>> result of each call, by function */
+    private array $calls = [];
+
+    /** @var array<string, Finding> */
+    private array $findings = [];
+    /** @var array<string, Reach> dangerous places that properties reach */
+    private array $propertyReaches = [];
+
+    /**
+     * @param iterable<Summary>           $summaries
+     * @param array<string, list<string>> $ancestors ancestors of each class
+     */
+    public function __construct(iterable $summaries, array $ancestors)
+    {
+        foreach ($summaries as $summary) {
+            $id = $summary->function;
+            for ($i = 2; isset($this->summaries[$id]); ++$i) {
+                $id = $summary->function.'#'.$i;
+            }
+            $this->summaries[$id] = $summary;
+            $this->functions[$summary->function][] = $id;
+        }
+        ksort($this->summaries);
+
+        ksort($ancestors);
+        foreach ($ancestors as $class => $names) {
+            foreach ($names as $name) {
+                $this->descendants[strtolower($name)][] = strtolower($class);
+            }
+        }
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function link(): array
+    {
+        $callers = [];
+        foreach ($this->summaries as $id => $summary) {
+            foreach ($summary->calls as $call) {
+                foreach ($this->targets($call['callees']) as $target) {
+                    $callers[$target][$id] = true;
+                }
+            }
+        }
+
+        $queue = array_fill_keys(array_keys($this->summaries), true);
+        $visits = [];
+        while ([] !== $queue) {
+            $id = (string) array_key_first($queue);
+            unset($queue[$id]);
+            $visits[$id] = ($visits[$id] ?? 0) + 1;
+            if ($visits[$id] <= self::MAX_VISITS && $this->compute($id)) {
+                foreach ($callers[$id] ?? [] as $caller => $unused) {
+                    $queue[$caller] = true;
+                }
+            }
+        }
+
+        $this->followProperties();
+
+        $findings = array_values($this->findings);
+        usort($findings, static fn (Finding $a, Finding $b): int => [$a->place(), count($a->steps), $a->source, $a->steps] <=> [$b->place(), count($b->steps), $b->source, $b->steps]);
+
+        return $findings;
+    }
+
+    /**
+     * Computes a function again. Returns whether something changed for its callers.
+     */
+    private function compute(string $id): bool
+    {
+        $summary = $this->summaries[$id];
+        $before = $this->signature($id);
+
+        for ($round = 0; $round < self::MAX_ROUNDS; ++$round) {
+            $changed = false;
+            foreach ($summary->calls as $call => $data) {
+                $arguments = $this->arguments($id, $data['arguments']);
+                foreach ($this->targets($data['callees']) as $target) {
+                    foreach ($this->results[$target] ?? [] as $slot => $result) {
+                        $taint = $this->substitute($result, $arguments, [[$summary->file, $data['line'], $data['label']]]);
+                        $name = $call.':'.$slot;
+                        $known = $this->calls[$id][$name] ?? Taint::none();
+                        $new = $known->union($taint);
+                        if ($new->signature() !== $known->signature()) {
+                            $this->calls[$id][$name] = $new;
+                            $changed = true;
+                        }
+                    }
+                }
+            }
+            if (!$changed) {
+                break;
+            }
+        }
+
+        $this->results[$id] = [];
+        foreach ($summary->results as $slot => $taint) {
+            $taint = $this->resolve($id, $taint);
+            if (!$taint->isEmpty()) {
+                $this->results[$id][$slot] = $taint;
+            }
+        }
+
+        $this->reaches[$id] = [];
+        foreach ($summary->sinks as $sink) {
+            $this->reach($id, $summary->file, $sink['line'], $sink['label'], $this->resolve($id, $sink['taint']));
+        }
+
+        $this->writes[$id] = [];
+        foreach ($summary->properties as $property => $taint) {
+            $this->write($id, $property, $this->resolve($id, $taint));
+        }
+
+        foreach ($summary->calls as $data) {
+            if ([] === $data['arguments']) {
+                continue;
+            }
+            $arguments = $this->arguments($id, $data['arguments']);
+            $step = [[$summary->file, $data['line'], $data['label']]];
+            foreach ($this->targets($data['callees']) as $target) {
+                foreach ($this->reaches[$target] ?? [] as $reach) {
+                    $this->reach($id, $reach['file'], $reach['line'], $reach['label'], $this->substitute(Taint::from($reach['origin']), $arguments, $step));
+                }
+                foreach ($this->writes[$target] ?? [] as $property => $taint) {
+                    $this->write($id, $property, $this->substitute($taint, $arguments, $step));
+                }
+            }
+        }
+
+        return $this->signature($id) !== $before;
+    }
+
+    /**
+     * Notes down that a value reaches a dangerous place.
+     */
+    private function reach(string $id, string $file, int $line, string $label, Taint $taint): void
+    {
+        $place = $file.':'.$line.':'.$label;
+        foreach ($taint->origins() as $origin) {
+            if (Origin::SOURCE === $origin->type) {
+                foreach (Kind::split($origin->kinds) as $kind) {
+                    $key = $place.':'.$kind.':'.$origin->key();
+                    if (!isset($this->findings[$key]) || count($origin->steps) < count($this->findings[$key]->steps)) {
+                        $this->findings[$key] = new Finding($file, $line, $kind, $label, $origin->describe(), $origin->steps);
+                    }
+                }
+                continue;
+            }
+
+            $key = $place.':'.$origin->key();
+            $reach = ['file' => $file, 'line' => $line, 'label' => $label, 'origin' => $origin];
+            if (Origin::PARAMETER === $origin->type) {
+                $known = $this->reaches[$id][$key] ?? null;
+                if (null !== $known) {
+                    $reach['origin'] = $origin->withKinds($origin->kinds | $known['origin']->kinds);
+                }
+                $this->reaches[$id][$key] = $reach;
+            } elseif (Origin::PROPERTY === $origin->type) {
+                $known = $this->propertyReaches[$key] ?? null;
+                if (null !== $known) {
+                    $reach['origin'] = $origin->withKinds($origin->kinds | $known['origin']->kinds);
+                }
+                $this->propertyReaches[$key] = $reach;
+            }
+        }
+    }
+
+    private function write(string $id, string $property, Taint $taint): void
+    {
+        if (!$taint->isEmpty()) {
+            $this->writes[$id][$property] = isset($this->writes[$id][$property]) ? $this->writes[$id][$property]->union($taint) : $taint;
+        }
+    }
+
+    /**
+     * Properties are common to all the functions, so they are followed when everything else is known.
+     */
+    private function followProperties(): void
+    {
+        /** @var array<string, Taint> $properties */
+        $properties = [];
+        foreach ($this->writes as $writes) {
+            foreach ($writes as $property => $taint) {
+                // What depends on a parameter is already in the callers
+                $taint = $taint->map(static fn (Origin $origin): Taint => Origin::PARAMETER === $origin->type ? Taint::none() : Taint::from($origin));
+                if (!$taint->isEmpty()) {
+                    $properties[$property] = isset($properties[$property]) ? $properties[$property]->union($taint) : $taint;
+                }
+            }
+        }
+
+        foreach ($this->propertyReaches as $reach) {
+            $pending = [$reach['origin']];
+            $visited = [];
+            while ([] !== $pending) {
+                $origin = array_pop($pending);
+                $key = $origin->key().'='.$origin->kinds;
+                if (isset($visited[$key])) {
+                    continue;
+                }
+                $visited[$key] = true;
+
+                $taint = ($properties[$origin->id] ?? Taint::none());
+                foreach ($origin->path as $name) {
+                    $taint = $taint->read($name);
+                }
+                $taint = $taint->keep($origin->kinds)->withSteps(array_merge([['', 0, $origin->id]], $origin->steps));
+                foreach ($taint->origins() as $next) {
+                    if (Origin::PROPERTY === $next->type) {
+                        $pending[] = $next;
+                    } else {
+                        $this->reach('', $reach['file'], $reach['line'], $reach['label'], Taint::from($next));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Replaces the results of calls.
+     */
+    private function resolve(string $id, Taint $taint): Taint
+    {
+        return $taint->map(function (Origin $origin) use ($id): Taint {
+            if (Origin::CALL !== $origin->type) {
+                return Taint::from($origin);
+            }
+
+            return self::at($this->calls[$id][$origin->id] ?? Taint::none(), $origin);
+        });
+    }
+
+    /**
+     * Replaces the parameters of a function by the arguments of a call.
+     *
+     * @param array<int, Taint>                $arguments
+     * @param list<array{string, int, string}> $steps
+     */
+    private function substitute(Taint $taint, array $arguments, array $steps): Taint
+    {
+        return $taint->map(static function (Origin $origin) use ($arguments, $steps): Taint {
+            if (Origin::PARAMETER !== $origin->type) {
+                return Taint::from($origin)->withSteps($steps);
+            }
+
+            return self::at(($arguments[(int) $origin->id] ?? Taint::none())->withSteps($steps), $origin);
+        });
+    }
+
+    /**
+     * The part of a value that an origin reads.
+     */
+    private static function at(Taint $taint, Origin $origin): Taint
+    {
+        foreach ($origin->path as $key) {
+            $taint = $taint->read($key);
+        }
+
+        return $taint->keep($origin->kinds)->withSteps($origin->steps);
+    }
+
+    /**
+     * @param array<int, Taint> $arguments
+     *
+     * @return array<int, Taint>
+     */
+    private function arguments(string $id, array $arguments): array
+    {
+        return array_map(fn (Taint $taint): Taint => $this->resolve($id, $taint), $arguments);
+    }
+
+    /**
+     * Summaries of the functions that a call may run.
+     *
+     * @param list<string> $callees
+     *
+     * @return list<string>
+     */
+    private function targets(array $callees): array
+    {
+        $key = implode(' ', $callees);
+        if (isset($this->targets[$key])) {
+            return $this->targets[$key];
+        }
+
+        $targets = [];
+        foreach ($callees as $callee) {
+            if (isset($this->functions[$callee])) {
+                $targets = array_merge($targets, $this->functions[$callee]);
+                continue;
+            }
+            // A method of an interface, or an abstract one
+            [$class, $method] = explode('::', $callee, 2) + [1 => ''];
+            foreach ($this->descendants[$class] ?? [] as $descendant) {
+                $targets = array_merge($targets, $this->functions[$descendant.'::'.$method] ?? []);
+            }
+        }
+
+        return $this->targets[$key] = array_values(array_unique($targets));
+    }
+
+    private function signature(string $id): string
+    {
+        $parts = [];
+        foreach ($this->results[$id] ?? [] as $slot => $taint) {
+            $parts[] = $slot.'='.$taint->signature();
+        }
+        foreach ($this->reaches[$id] ?? [] as $key => $reach) {
+            $parts[] = $key.'='.$reach['origin']->kinds;
+        }
+        foreach ($this->writes[$id] ?? [] as $property => $taint) {
+            $parts[] = $property.'='.$taint->signature();
+        }
+        sort($parts);
+
+        return implode("\n", $parts);
+    }
+}

@@ -1,0 +1,40 @@
+parameters:
+    centinela:
+        sources:
+            $_GET: input
+            $_POST: input
+            $_REQUEST: input
+            $_COOKIE: input
+            $_SERVER: input
+            $_FILES: input
+            'getallheaders()': input
+            'apache_request_headers()': input
+            'ZipArchive::getNameIndex()': archive
+        sinks:
+            'PDO::query()': {0: sql}
+            'PDO::exec()': {0: sql}
+            'PDO::prepare()': {0: sql}
+            'mysqli_query()': {1: sql}
+            'exec()': {0: shell}
+            'system()': {0: shell}
+            'file_get_contents()': {0: path}
+            'unserialize()': {0: unserialize}
+        sanitizers:
+            'htmlspecialchars()': html
+            'escapeshellarg()': shell
+            'basename()': [path, include]
+            'PDO::quote()': sql
+        passes:
+            'trim()': [0]
+            'strtolower()': [0]
+            'strtoupper()': [0]
+            'sprintf()': ['*']
+            'implode()': ['*']
+            'array_map()': [1]
+            'array_filter()': [0]
+            'array_merge()': ['*']
+            'header()': []
+            'realpath()': [0]
+        writes:
+            'preg_match()': {2: [1]}
+        reads: []

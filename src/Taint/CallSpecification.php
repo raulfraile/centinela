@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+/**
+ * What is known about a function or method that is not analysed, such as those of PHP.
+ *
+ * The positions of the arguments start at 0. "this" is the object, and "*" any argument.
+ */
+final class CallSpecification
+{
+    /** Kinds that the result carries, as it is user input */
+    public int $source = 0;
+    /** @var array<array-key, int> kinds that are dangerous in each argument */
+    public array $sinks = [];
+    /** Kinds that the function removes from its first argument, or null if it is not a sanitizer */
+    public ?int $sanitizes = null;
+    /** @var list<array-key> arguments that end in the result */
+    public array $passes = [];
+    /** @var array<int, list<array-key>> arguments by reference, and the ones that they take their value from */
+    public array $writes = [];
+    /** The result is the element of the object whose key is the first argument */
+    public bool $reads = false;
+}

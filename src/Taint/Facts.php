@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+use PhpParser\Node\Expr;
+
+/**
+ * What PHPStan knows about the expressions of a file, by their position.
+ */
+final class Facts
+{
+    /** @var array<string, CallFact> */
+    private array $calls = [];
+    /** @var array<string, string> declaring class and name of the properties */
+    private array $properties = [];
+    /** @var array<string, int> kinds of the properties that are a source */
+    private array $sources = [];
+    /** @var array<string, bool> expressions whose type cannot carry anything dangerous */
+    private array $safe = [];
+    /** @var array<string, string> */
+    private array $constants = [];
+
+    public function addCall(Expr $node, CallFact $call): void
+    {
+        $this->calls[self::key($node)] = $call;
+    }
+
+    public function call(Expr $node): ?CallFact
+    {
+        return $this->calls[self::key($node)] ?? null;
+    }
+
+    public function addProperty(Expr $node, string $property, int $source): void
+    {
+        $this->properties[self::key($node)] = $property;
+        $this->sources[self::key($node)] = $source;
+    }
+
+    public function property(Expr $node): ?string
+    {
+        return $this->properties[self::key($node)] ?? null;
+    }
+
+    public function propertySource(Expr $node): int
+    {
+        return $this->sources[self::key($node)] ?? 0;
+    }
+
+    public function setSafe(Expr $node, bool $safe): void
+    {
+        $this->safe[self::key($node)] = $safe;
+    }
+
+    public function isSafe(Expr $node): bool
+    {
+        return $this->safe[self::key($node)] ?? false;
+    }
+
+    public function setConstant(Expr $node, string $value): void
+    {
+        $this->constants[self::key($node)] = $value;
+    }
+
+    public function constant(Expr $node): ?string
+    {
+        return $this->constants[self::key($node)] ?? null;
+    }
+
+    private static function key(Expr $node): string
+    {
+        // PHPStan may see "$a?->b()" also as "$a->b()"
+        $type = str_replace('Nullsafe', '', $node->getType());
+
+        return $type.$node->getStartFilePos().'-'.$node->getEndFilePos();
+    }
+}

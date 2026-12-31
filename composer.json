@@ -1,0 +1,49 @@
+{
+    "name": "raulfraile/centinela",
+    "description": "PHPStan extension that finds security problems in PHP and Symfony code, with taint analysis",
+    "keywords": [
+        "phpstan",
+        "static analysis",
+        "security",
+        "taint analysis",
+        "sql injection",
+        "xss",
+        "symfony",
+        "dev"
+    ],
+    "homepage": "https://github.com/raulfraile/centinela",
+    "type": "phpstan-extension",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Raul Fraile",
+            "email": "raulfraile@gmail.com",
+            "homepage": "https://fraile.dev",
+            "role": "Developer"
+        }
+    ],
+    "require": {
+        "php": "^7.4 || ^8.0",
+        "phpstan/phpstan": "^2.1"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Centinela\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Centinela\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "phpstan": {
+            "includes": [
+                "extension.neon"
+            ]
+        }
+    }
+}

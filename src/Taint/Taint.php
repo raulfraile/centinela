@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+/**
+ * What a value carries. Arrays may have different taint in each known key. Immutable.
+ *
+ * @phpstan-import-type Step from Origin
+ *
+ * @phpstan-type TaintData array{list<array{string, string, int, list<string>, list<Step>}>, array<array-key, mixed>}
+ */
+final class Taint
+{
+    private const MAX_DEPTH = 3;
+    private const MAX_ELEMENTS = 40;
+    private const MAX_ORIGINS = 40;
+
+    private static ?self $none = null;
+
+    /** @var array<string, Origin> taint of the value and of the keys that are not in $elements */
+    private array $origins;
+    /** @var array<array-key, self> */
+    private array $elements;
+    /** The value is a path without ".." */
+    private bool $canonical = false;
+
+    /**
+     * @param array<string, Origin>  $origins
+     * @param array<array-key, self> $elements
+     */
+    private function __construct(array $origins, array $elements)
+    {
+        $this->origins = $origins;
+        $this->elements = $elements;
+    }
+
+    public static function none(): self
+    {
+        return self::$none ?? self::$none = new self([], []);
+    }
+
+    public static function from(Origin $origin): self
+    {
+        return 0 === $origin->kinds ? self::none() : new self([$origin->key() => $origin], []);
+    }
+
+    public function isEmpty(): bool
+    {
+        if ([] !== $this->origins) {
+            return false;
+        }
+        foreach ($this->elements as $element) {
+            if (!$element->isEmpty()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public function isCanonical(): bool
+    {
+        return $this->canonical;
+    }
+
+    public function asCanonical(): self
+    {
+        $copy = new self($this->origins, $this->elements);
+        $copy->canonical = true;
+
+        return $copy;
+    }
+
+    public function union(self $other): self
+    {
+        if ($this === $other || ([] === $other->origins && [] === $other->elements && [] === $this->elements)) {
+            return $this;
+        }
+        if ([] === $this->origins && [] === $this->elements && [] === $other->elements) {
+            return $other;
+        }
+
+        $origins = self::merge($this->origins, $other->origins);
+        $elements = [];
+        foreach ($this->elements + $other->elements as $key => $unused) {
+            $elements[$key] = $this->read((string) $key)->union($other->read((string) $key));
+        }
+
+        return new self($origins, $elements);
+    }
+
+    /**
+     * Taint of an element. The key is null when it is not known.
+     */
+    public function read(?string $key): self
+    {
+        if (null === $key) {
+            return $this->flat();
+        }
+        if (isset($this->elements[$key])) {
+            return $this->elements[$key];
+        }
+        if ([] === $this->origins) {
+            return self::none();
+        }
+
+        $origins = [];
+        foreach ($this->origins as $origin) {
+            $origin = $origin->read($key);
+            $origins[$origin->key()] = $origin;
+        }
+
+        return new self($origins, []);
+    }
+
+    public function write(?string $key, self $value): self
+    {
+        if (null !== $key && (isset($this->elements[$key]) || count($this->elements) < self::MAX_ELEMENTS)) {
+            $elements = $this->elements;
+            $elements[$key] = $value->limit(self::MAX_DEPTH - 1);
+
+            return new self($this->origins, $elements);
+        }
+
+        $value = $value->flat();
+        if ($value->isEmpty()) {
+            return $this;
+        }
+
+        $elements = [];
+        foreach ($this->elements as $name => $element) {
+            $elements[$name] = $element->union($value);
+        }
+
+        return new self(self::merge($this->origins, $value->origins), $elements);
+    }
+
+    /**
+     * All the taint, without distinguishing keys.
+     */
+    public function flat(): self
+    {
+        if ([] === $this->elements) {
+            return $this;
+        }
+
+        $origins = $this->origins;
+        foreach ($this->elements as $element) {
+            $origins = self::merge($origins, $element->flat()->origins);
+        }
+
+        return new self($origins, []);
+    }
+
+    /**
+     * @return array<string, Origin>
+     */
+    public function origins(): array
+    {
+        return $this->flat()->origins;
+    }
+
+    /**
+     * Keeps only these kinds.
+     */
+    public function keep(int $kinds): self
+    {
+        return $this->map(static fn (Origin $origin): self => self::from($origin->withKinds($origin->kinds & $kinds)));
+    }
+
+    public function remove(int $kinds): self
+    {
+        return $this->keep(~$kinds);
+    }
+
+    /**
+     * @param list<Step> $steps
+     */
+    public function withSteps(array $steps): self
+    {
+        return $this->map(static fn (Origin $origin): self => self::from($origin->withSteps($steps)));
+    }
+
+    /**
+     * Replaces each origin.
+     *
+     * @param callable(Origin): self $callback
+     */
+    public function map(callable $callback): self
+    {
+        $result = self::none();
+        foreach ($this->origins as $origin) {
+            $result = $result->union($callback($origin));
+        }
+
+        if ([] !== $this->elements) {
+            $elements = [];
+            foreach ($this->elements as $key => $element) {
+                $elements[$key] = $element->map($callback);
+            }
+            // A known key replaces whatever the whole value has
+            $result = new self($result->origins, $elements + $result->elements);
+        }
+
+        if ($this->canonical) {
+            $result = $result->asCanonical();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Two values with the same signature are equal, except for the steps.
+     */
+    public function signature(): string
+    {
+        $parts = [];
+        foreach ($this->origins as $key => $origin) {
+            $parts[] = $key.'='.$origin->kinds;
+        }
+        sort($parts);
+
+        $elements = [];
+        foreach ($this->elements as $key => $element) {
+            $elements[] = $key.':'.$element->signature();
+        }
+        sort($elements);
+
+        return implode(',', $parts).'{'.implode(';', $elements).'}';
+    }
+
+    /**
+     * @return TaintData
+     */
+    public function toArray(): array
+    {
+        $elements = [];
+        foreach ($this->elements as $key => $element) {
+            $elements[$key] = $element->toArray();
+        }
+
+        return [array_map(static fn (Origin $origin): array => $origin->toArray(), array_values($this->origins)), $elements];
+    }
+
+    /**
+     * @param TaintData $data
+     */
+    public static function fromArray(array $data): self
+    {
+        $origins = [];
+        foreach ($data[0] as $item) {
+            $origin = Origin::fromArray($item);
+            $origins[$origin->key()] = $origin;
+        }
+
+        $elements = [];
+        foreach ($data[1] as $key => $element) {
+            /** @var TaintData $element */
+            $elements[$key] = self::fromArray($element);
+        }
+
+        return new self($origins, $elements);
+    }
+
+    private function limit(int $depth): self
+    {
+        if ([] === $this->elements) {
+            return $this;
+        }
+        if ($depth <= 0) {
+            return $this->flat();
+        }
+
+        $elements = [];
+        foreach ($this->elements as $key => $element) {
+            $elements[$key] = $element->limit($depth - 1);
+        }
+
+        return new self($this->origins, $elements);
+    }
+
+    /**
+     * @param array<string, Origin> $first
+     * @param array<string, Origin> $second
+     *
+     * @return array<string, Origin>
+     */
+    private static function merge(array $first, array $second): array
+    {
+        foreach ($second as $key => $origin) {
+            if (isset($first[$key])) {
+                $first[$key] = $first[$key]->withKinds($first[$key]->kinds | $origin->kinds);
+            } elseif (count($first) < self::MAX_ORIGINS) {
+                $first[$key] = $origin;
+            }
+        }
+
+        return $first;
+    }
+}

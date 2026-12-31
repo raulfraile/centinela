@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Centinela\Taint;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr;
+use PHPStan\Analyser\Scope;
+use PHPStan\Reflection\ClassReflection;
+use PHPStan\Reflection\ParametersAcceptor;
+use PHPStan\Reflection\ReflectionProvider;
+use PHPStan\Type\NeverType;
+use PHPStan\Type\Type;
+use PHPStan\Type\UnionType;
+
+/**
+ * Notes down what only the scope of PHPStan knows, for the interpreter that runs at the end of each function.
+ */
+final class FactRecorder
+{
+    private ReflectionProvider $reflectionProvider;
+    private Specification $specification;
+
+    public function __construct(ReflectionProvider $reflectionProvider, Specification $specification)
+    {
+        $this->reflectionProvider = $reflectionProvider;
+        $this->specification = $specification;
+    }
+
+    public function record(Expr $node, Scope $scope, Facts $facts): void
+    {
+        if ($node instanceof Expr\Variable) {
+            if (is_string($node->name) && 'this' !== $node->name) {
+                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+            }
+        } elseif ($node instanceof Expr\ArrayDimFetch) {
+            if (null !== $node->dim) {
+                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $this->recordConstant($node->dim, $scope, $facts);
+            }
+        } elseif ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) {
+            if ($node->name instanceof Node\Identifier) {
+                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $this->recordProperty($node, $scope->getType($node->var), $node->name->name, $scope, $facts);
+            }
+        } elseif ($node instanceof Expr\StaticPropertyFetch) {
+            if ($node->name instanceof Node\VarLikeIdentifier) {
+                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
+                $this->recordProperty($node, $type, $node->name->name, $scope, $facts);
+            }
+        } elseif ($node instanceof Expr\ClassConstFetch || $node instanceof Expr\ConstFetch) {
+            $this->recordConstant($node, $scope, $facts);
+        } elseif ($node instanceof Expr\CallLike && !$node->isFirstClassCallable()) {
+            $call = $this->call($node, $scope);
+            if (null !== $call) {
+                $facts->addCall($node, $call);
+                if (null !== $call->specification) {
+                    foreach ($node->getArgs() as $argument) {
+                        $this->recordConstant($argument->value, $scope, $facts);
+                    }
+                }
+            }
+            if (!$node instanceof Expr\New_) {
+                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+            }
+        }
+    }
+
+    /**
+     * Whether no value of the type can carry an injection: numbers, booleans, and strings known beforehand.
+     */
+    public static function isSafe(Type $type): bool
+    {
+        if ($type instanceof UnionType) {
+            foreach ($type->getTypes() as $inner) {
+                if (!self::isSafe($inner)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return $type->isInteger()->yes()
+            || $type->isFloat()->yes()
+            || $type->isBoolean()->yes()
+            || $type->isNull()->yes()
+            || $type->isNumericString()->yes()
+            || $type->isEnum()->yes()
+            || [] !== $type->getConstantStrings();
+    }
+
+    private function recordConstant(Expr $node, Scope $scope, Facts $facts): void
+    {
+        if ($node instanceof Node\Scalar || $node instanceof Expr\Array_ || $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
+            return;
+        }
+
+        $values = $scope->getType($node)->getConstantScalarValues();
+        if (1 === count($values) && (is_string($values[0]) || is_int($values[0]))) {
+            $facts->setConstant($node, (string) $values[0]);
+        }
+    }
+
+    private function recordProperty(Expr $node, Type $type, string $name, Scope $scope, Facts $facts): void
+    {
+        foreach ($type->getObjectClassReflections() as $class) {
+            $source = $this->specification->property(self::withAncestors($class), $name);
+            if ($class->hasNativeProperty($name)) {
+                $property = $class->getNativeProperty($name);
+                if (!self::isSafe($property->getNativeType())) {
+                    $facts->addProperty($node, $property->getDeclaringClass()->getName().'::$'.$name, $source);
+                }
+
+                return;
+            }
+            if (0 !== $source) {
+                $facts->addProperty($node, $class->getName().'::$'.$name, $source);
+
+                return;
+            }
+        }
+    }
+
+    private function call(Expr\CallLike $node, Scope $scope): ?CallFact
+    {
+        $call = null;
+        if ($node instanceof Expr\FuncCall) {
+            if (!$node->name instanceof Node\Name || !$this->reflectionProvider->hasFunction($node->name, $scope)) {
+                return null;
+            }
+            $function = $this->reflectionProvider->getFunction($node->name, $scope);
+            $call = new CallFact($function->getName().'()');
+            $call->specification = $this->specification->function($function->getName());
+            if (null === $call->specification && !$function->isBuiltin()) {
+                $call->callees[] = strtolower($function->getName());
+            }
+            $this->mapArguments($call, $node, $function->getVariants());
+        } elseif ($node instanceof Expr\New_) {
+            if ($node->class instanceof Node\Name) {
+                $call = $this->methodCall($node, $scope->resolveTypeByName($node->class), '__construct', $scope);
+            } elseif ($node->class instanceof Node\Stmt\Class_) {
+                $call = $this->methodCall($node, $scope->getType($node), '__construct', $scope);
+            }
+
+            return $call;
+        } elseif ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) {
+            if (!$node->name instanceof Node\Identifier) {
+                return null;
+            }
+            $call = $this->methodCall($node, $scope->getType($node->var), $node->name->name, $scope);
+        } elseif ($node instanceof Expr\StaticCall) {
+            if (!$node->name instanceof Node\Identifier) {
+                return null;
+            }
+            $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
+            $call = $this->methodCall($node, $type, $node->name->name, $scope);
+        }
+
+        if (null !== $call) {
+            $call->never = $scope->getType($node) instanceof NeverType;
+        }
+
+        return $call;
+    }
+
+    private function methodCall(Expr\CallLike $node, Type $type, string $name, Scope $scope): ?CallFact
+    {
+        $call = null;
+        foreach ($type->getObjectClassReflections() as $class) {
+            $specification = null;
+            if ($this->specification->hasMethod($name)) {
+                $specification = $this->specification->method(self::withAncestors($class), $name);
+            }
+            if (!$class->hasNativeMethod($name)) {
+                if (null === $specification) {
+                    continue;
+                }
+                $method = null;
+            } else {
+                $method = $class->getNativeMethod($name);
+            }
+
+            if (null === $call) {
+                $short = $class->isAnonymous() ? 'class@anonymous' : substr((string) strrchr('\\'.$class->getName(), '\\'), 1);
+                $call = new CallFact('__construct' === $name ? 'new '.$short.'()' : $short.'::'.(null !== $method ? $method->getName() : $name).'()');
+                if (null !== $method) {
+                    $this->mapArguments($call, $node, $method->getVariants());
+                } else {
+                    $this->mapArguments($call, $node, []);
+                }
+            }
+            if (null !== $specification) {
+                $call->specification = $specification;
+            } elseif (null !== $method && !$method->getDeclaringClass()->isBuiltin()) {
+                $call->callees[] = strtolower($method->getDeclaringClass()->getName().'::'.$name);
+            }
+        }
+
+        return $call;
+    }
+
+    /**
+     * @param list<ParametersAcceptor>|array<array-key, ParametersAcceptor> $variants
+     */
+    private function mapArguments(CallFact $call, Expr\CallLike $node, array $variants): void
+    {
+        $names = [];
+        $variant = reset($variants);
+        if (false !== $variant) {
+            foreach (array_values($variant->getParameters()) as $position => $parameter) {
+                $names[$parameter->getName()] = $position;
+                if ($parameter->isVariadic()) {
+                    $call->variadic = $position;
+                }
+                if ($parameter->passedByReference()->yes()) {
+                    $call->references[$position] = true;
+                }
+            }
+        }
+
+        foreach (array_values($node->getArgs()) as $position => $argument) {
+            $call->positions[$position] = null !== $argument->name ? $names[$argument->name->name] ?? $position : $position;
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function withAncestors(ClassReflection $class): array
+    {
+        $names = [];
+        foreach ($class->getAncestors() as $ancestor) {
+            $names[] = $ancestor->getName();
+        }
+
+        return $names;
+    }
+}

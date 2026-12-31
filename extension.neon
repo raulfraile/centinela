@@ -1,0 +1,37 @@
+includes:
+    - config/php.neon
+
+parametersSchema:
+    centinela: structure([
+        sources: arrayOf(anyOf(string(), listOf(string())), string())
+        sinks: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
+        sanitizers: arrayOf(anyOf(string(), listOf(string())), string())
+        passes: arrayOf(listOf(anyOf(int(), string())), string())
+        writes: arrayOf(arrayOf(listOf(anyOf(int(), string()))), string())
+        reads: listOf(string())
+    ])
+
+services:
+    -
+        class: Centinela\Taint\Specification
+        arguments:
+            sources: %centinela.sources%
+            sinks: %centinela.sinks%
+            sanitizers: %centinela.sanitizers%
+            passes: %centinela.passes%
+            writes: %centinela.writes%
+            reads: %centinela.reads%
+    - Centinela\Taint\FactRecorder
+    - Centinela\Collector\FrameworkInput
+    -
+        class: Centinela\Collector\SummaryCollector
+        tags: [phpstan.collector]
+    -
+        class: Centinela\Collector\ClassCollector
+        tags: [phpstan.collector]
+    -
+        class: Centinela\Parser\EndOfFileVisitor
+        tags: [phpstan.parser.richParserNodeVisitor]
+    -
+        class: Centinela\Rule\TaintRule
+        tags: [phpstan.rules.rule]
