@@ -4,7 +4,7 @@ about: Something does not work as expected
 labels: bug
 ---
 
-**Versions** (Idatha, PHP and operating system):
+**Versions** (Centinela, PHPStan and PHP):
 
 **Code to reproduce it**:
 
