@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="doc/images/logo.svg" width="128" height="128" alt="">
+</p>
+
 <h1 align="center">Centinela</h1>
 
 A [PHPStan](https://phpstan.org) extension that finds security problems in PHP and Symfony code. It follows the input of
