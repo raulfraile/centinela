@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-31
 
 - First support of Laravel: routes, requests, database, Eloquent, HTTP client, processes, files, responses and Blade
 - The checks in `abort_if()`, `abort_unless()`, `throw_if()` and `throw_unless()` of Laravel count
