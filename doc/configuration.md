@@ -12,7 +12,7 @@ or a parent class is enough for all its children. The positions of the arguments
 `template` and `archive`. There are also:
 
 - `input`, only in sources: everything that a user can write
-- `all`, only in sanitizers and validators: everything
+- `all`, only in sanitizers, validators and checks: everything
 - `sqlBetweenQuotes`, only in sanitizers: the value is safe in SQL, but only between quotes
 
 ## Sources
@@ -60,6 +60,24 @@ parameters:
     centinela:
         validators:
             'App\Http\Hosts::assertAllowed()': {0: url}
+```
+
+## Checks
+
+The same, for functions that return `true` if an argument is valid:
+
+```neon
+parameters:
+    centinela:
+        checks:
+            'App\Http\Hosts::isAllowed()': {0: [url, redirect]}
+```
+
+```php
+if (!$this->hosts->isAllowed($url)) {
+    return null;
+}
+$this->client->request('GET', $url); // here it is safe
 ```
 
 ## Functions of other packages

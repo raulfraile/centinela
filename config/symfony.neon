@@ -30,6 +30,7 @@ parameters:
             'Symfony\Component\HttpFoundation\RedirectResponse::__construct()': {0: redirect}
             'Symfony\Component\HttpFoundation\RedirectResponse::setTargetUrl()': {0: redirect}
             'Symfony\Bundle\FrameworkBundle\Controller\AbstractController::redirect()': {0: redirect}
+            'Symfony\Component\Security\Http\HttpUtils::createRedirectResponse()': {1: redirect}
             'Symfony\Bundle\FrameworkBundle\Controller\AbstractController::file()': {0: path}
             'Symfony\Component\HttpFoundation\BinaryFileResponse::__construct()': {0: path}
             'Symfony\Component\HttpFoundation\File\File::move()': {0: path, 1: path}

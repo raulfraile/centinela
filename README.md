@@ -122,7 +122,7 @@ And it may give false alarms with:
 
 - Properties. They are followed by class, and not by object: if one `User` has input in its name, all of them do.
 - Checks in other functions, such as `$this->assertAllowed($url)`. Declare them as
-  [validators](doc/configuration.md#validators).
+  [validators or checks](doc/configuration.md#validators).
 
 ## Other tools
 

@@ -7,6 +7,7 @@ namespace Centinela\Collector;
 use Centinela\Taint\FactRecorder;
 use Centinela\Taint\Kind;
 use Centinela\Taint\Origin;
+use Centinela\Taint\Pattern;
 use Centinela\Taint\Taint;
 use PhpParser\Node;
 use PhpParser\Node\Stmt\ClassMethod;
@@ -186,12 +187,8 @@ final class FrameworkInput
             // Without a requirement, Symfony does not accept "/"
             return Kind::INPUT & ~Kind::PATH;
         }
-        // Only characters that are always safe, such as "\d+" or "[a-z0-9-]+"
-        if (1 === preg_match('/^(?:\\\\[dw]|\[[a-zA-Z0-9_-]+\]|[a-zA-Z0-9_|-])(?:\\\\[dw]|\[[a-zA-Z0-9_-]+\]|\+|\{[\d,]+\}|[a-zA-Z0-9_|-])*$/', $requirement)) {
-            return 0;
-        }
 
-        return Kind::INPUT;
+        return Pattern::allowed($requirement);
     }
 
     private static function isText(?Node $type): bool

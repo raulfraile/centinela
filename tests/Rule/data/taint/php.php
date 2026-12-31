@@ -274,3 +274,22 @@ function filters(string $filter): void
     echo filter_input(INPUT_GET, 'x', FILTER_VALIDATE_IP);
     echo filter_input(INPUT_GET, 'x'); // error: html
 }
+
+function groups(): void
+{
+    if (preg_match('#^/icons/([a-z0-9.-]+)/(\d+)/(.*)$#', $_GET['x'], $match)) {
+        unlink('/data/'.$match[1]);
+        get_headers('https://'.$match[1]); // error: url
+        echo $match[2];
+        echo $match[3]; // error: html
+        echo $match[0]; // error: html
+    }
+    preg_match('/(?<name>\w+)(?:x)=(?P<value>[^;]+)(["(])/', $_GET['x'], $match);
+    echo $match['name'];
+    echo $match[1];
+    echo $match['value']; // error: html
+    echo $match[2]; // error: html
+    echo $match[3]; // error: html
+    preg_match($_GET['pattern'], $_GET['x'], $match);
+    echo $match[1]; // error: html
+}

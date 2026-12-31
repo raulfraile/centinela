@@ -9,3 +9,5 @@ parameters:
             'Centinela\Examples\Project\clean()': html
         validators:
             'Centinela\Examples\Project\Hosts::assertAllowed()': {0: url}
+        checks:
+            'Centinela\Examples\Project\Hosts::isAllowed()': {1: [url, redirect]}

@@ -920,7 +920,14 @@ final class Interpreter
             foreach ($positions as $position) {
                 $value = $value->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
             }
-            $this->assign($nodes[$target], $value->flat(), $state);
+            $value = $value->flat();
+            if ('preg_match()' === $fact->label && isset($nodes[0])) {
+                $all = $value;
+                foreach (Pattern::groups($this->constant($nodes[0]) ?? '') as $group => $kinds) {
+                    $value = $value->write((string) $group, $all->changed()->remove(Kind::ANY & ~$kinds));
+                }
+            }
+            $this->assign($nodes[$target], $value, $state);
         }
 
         return $result;
@@ -1136,8 +1143,30 @@ final class Interpreter
                     }
                 }
             }
-        } elseif ($node instanceof Expr\FuncCall) {
-            $this->assumeCall($node, $truth, $state);
+        } elseif ($node instanceof Expr\CallLike) {
+            if ($truth) {
+                $this->assumeCheck($node, $state);
+            }
+            if ($node instanceof Expr\FuncCall) {
+                $this->assumeCall($node, $truth, $state);
+            }
+        }
+    }
+
+    /**
+     * After a function that returned true, as the project declared.
+     */
+    private function assumeCheck(Expr\CallLike $node, State $state): void
+    {
+        $fact = $this->facts->call($node);
+        if (null === $fact || null === $fact->specification || [] === $fact->specification->checks) {
+            return;
+        }
+        foreach (Arguments::complete($node) ?? [] as $position => $argument) {
+            $kinds = $fact->specification->checks[$fact->positions[$position] ?? $position] ?? 0;
+            if (0 !== $kinds && !$argument->unpack) {
+                $this->clean($argument->value, $kinds, $state);
+            }
         }
     }
 

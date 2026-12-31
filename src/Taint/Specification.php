@@ -28,8 +28,9 @@ final class Specification
      * @param array<string, array<int, list<array-key>>>                  $writes
      * @param list<string>                                                $reads
      * @param array<string, array<int, string|list<string>>>       $validators
+     * @param array<string, array<int, string|list<string>>>       $checks
      */
-    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators)
+    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators, array $checks)
     {
         foreach ($sources as $name => $kinds) {
             $kinds = 'input' === $kinds ? Kind::INPUT : Kind::fromNames($kinds);
@@ -54,6 +55,11 @@ final class Specification
         }
         foreach ($writes as $name => $arguments) {
             $this->call($name)->writes = $arguments;
+        }
+        foreach ($checks as $name => $arguments) {
+            foreach ($arguments as $position => $kinds) {
+                $this->call($name)->checks[$position] = self::kinds($kinds);
+            }
         }
         foreach ($validators as $name => $arguments) {
             foreach ($arguments as $position => $kinds) {

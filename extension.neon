@@ -13,6 +13,7 @@ parametersSchema:
         writes: arrayOf(arrayOf(listOf(anyOf(int(), string()))), string())
         reads: listOf(string())
         validators: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
+        checks: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
         rules: structure([
             taint: bool()
             tlsVerification: bool()
@@ -36,5 +37,6 @@ services:
             writes: %centinela.writes%
             reads: %centinela.reads%
             validators: %centinela.validators%
+            checks: %centinela.checks%
     - Centinela\Taint\FactRecorder
     - Centinela\Collector\FrameworkInput

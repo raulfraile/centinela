@@ -137,3 +137,9 @@ function bags(Request $request, \Symfony\Component\Filesystem\Filesystem $files)
     $files->chmod('/data/'.$request->query->get('x'), 0600); // error: path
     $files->chmod('/data/x', 0600);
 }
+
+function login(Request $request, \Symfony\Component\Security\Http\HttpUtils $utils): void
+{
+    $utils->createRedirectResponse($request, $request->query->get('to')); // error: redirect
+    $utils->createRedirectResponse($request, 'home');
+}

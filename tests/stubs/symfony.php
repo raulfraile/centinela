@@ -290,3 +290,13 @@ namespace Symfony\Component\Filesystem {
         public function chmod($files, int $mode): void {}
     }
 }
+
+namespace Symfony\Component\Security\Http {
+    class HttpUtils
+    {
+        public function createRedirectResponse(\Symfony\Component\HttpFoundation\Request $request, string $path, int $status = 302): \Symfony\Component\HttpFoundation\RedirectResponse
+        {
+            return new \Symfony\Component\HttpFoundation\RedirectResponse($path, $status);
+        }
+    }
+}

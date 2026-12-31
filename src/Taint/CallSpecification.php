@@ -23,6 +23,8 @@ final class CallSpecification
     public array $writes = [];
     /** @var array<int, int> kinds that each argument no longer carries after the call, as it throws an exception if it is not valid */
     public array $validates = [];
+    /** @var array<int, int> kinds that each argument does not carry if the call returns true */
+    public array $checks = [];
     /** The result is the element of the object whose key is the first argument */
     public bool $reads = false;
 }

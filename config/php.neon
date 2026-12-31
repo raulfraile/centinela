@@ -258,5 +258,8 @@ parameters:
         # Functions that throw an exception if an argument is not valid, and what the argument no longer carries
         validators: []
 
+        # Functions that return true if an argument is valid, and what the argument no longer carries then
+        checks: []
+
         # Methods that return the element whose key is the first argument
         reads: []
