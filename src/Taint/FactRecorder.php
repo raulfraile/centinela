@@ -162,6 +162,11 @@ final class FactRecorder
             $function = $this->reflectionProvider->getFunction($node->name, $scope);
             $call = new CallFact($function->getName().'()');
             $call->specification = $this->specification->function($function->getName());
+            // The helpers of Laravel have common names, such as e(), that other projects use for their own functions
+            $call->hasLaravel = $this->reflectionProvider->hasClass('Illuminate\Support\Facades\Facade');
+            if (null === $call->specification && $call->hasLaravel) {
+                $call->specification = $this->specification->function('laravel:'.$function->getName());
+            }
             if (null === $call->specification && !$function->isBuiltin()) {
                 $call->callees[] = strtolower($function->getName());
             }

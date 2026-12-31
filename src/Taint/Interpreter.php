@@ -836,7 +836,7 @@ final class Interpreter
         if ($fact->never) {
             $state->dead = true;
         }
-        if (isset(self::GUARDS[$fact->label], $nodes[0])) {
+        if ($fact->hasLaravel && isset(self::GUARDS[$fact->label], $nodes[0])) {
             $this->assume($nodes[0], self::GUARDS[$fact->label], $state);
         }
 

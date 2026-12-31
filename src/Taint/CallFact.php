@@ -22,6 +22,8 @@ final class CallFact
     public array $references = [];
     /** The call ends the program or always throws */
     public bool $never = false;
+    /** The project has Laravel, so a function may be one of its helpers */
+    public bool $hasLaravel = false;
 
     public function __construct(string $label)
     {

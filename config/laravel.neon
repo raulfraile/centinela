@@ -72,8 +72,8 @@ parameters:
             'Illuminate\Support\Facades\Request::root()': url
             'Illuminate\Foundation\Http\FormRequest::validated()': input
             'Illuminate\Foundation\Http\FormRequest::safe()': input
-            'request()': input
-            'old()': input
+            'laravel:request()': input
+            'laravel:old()': input
             'Illuminate\Http\UploadedFile::clientExtension()': input
 
         sinks:
@@ -207,7 +207,7 @@ parameters:
             'Illuminate\Filesystem\Filesystem::link()': {0: path, 1: path}
             'Illuminate\Filesystem\Filesystem::getRequire()': {0: include}
             'Illuminate\Filesystem\Filesystem::requireOnce()': {0: include}
-            'redirect()': {0: redirect}
+            'laravel:redirect()': {0: redirect}
             'Illuminate\Support\Facades\Redirect::to()': {0: redirect}
             'Illuminate\Support\Facades\Redirect::away()': {0: redirect}
             'Illuminate\Support\Facades\Redirect::guest()': {0: redirect}
@@ -216,7 +216,7 @@ parameters:
             'Illuminate\Routing\Redirector::away()': {0: redirect}
             'Illuminate\Routing\Redirector::guest()': {0: redirect}
             'Illuminate\Routing\Redirector::secure()': {0: redirect}
-            'response()': {0: html}
+            'laravel:response()': {0: html}
             'Illuminate\Http\Response::__construct()': {0: html}
             'Illuminate\Support\Facades\Response::make()': {0: html}
             'Illuminate\Support\Facades\Response::download()': {0: path}
@@ -233,7 +233,7 @@ parameters:
             'Illuminate\View\Compilers\BladeCompiler::compileString()': {0: template}
 
         textOnly: # an array is JSON, or the arguments of a command without a shell
-            - 'response()'
+            - 'laravel:response()'
             - 'Illuminate\Http\Response::__construct()'
             - 'Illuminate\Support\Facades\Response::make()'
             - 'Illuminate\Contracts\Routing\ResponseFactory::make()'
@@ -248,15 +248,15 @@ parameters:
             - 'Illuminate\Process\Factory::start()'
 
         sanitizers:
-            'e()': html
+            'laravel:e()': html
             'Illuminate\Support\Facades\DB::escape()': sql
             'Illuminate\Database\Connection::escape()': sql
             'Illuminate\Support\Str::slug()': all
 
         passes:
-            'str()': [0]
-            'collect()': [0]
-            'data_get()': [0, 2]
+            'laravel:str()': [0]
+            'laravel:collect()': [0]
+            'laravel:data_get()': [0, 2]
             'Illuminate\Support\Arr::get()': [0, 2]
             'Illuminate\Support\Str::of()': [0]
             'Illuminate\Support\Str::lower()': [0]

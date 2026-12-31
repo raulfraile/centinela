@@ -14,6 +14,7 @@ final class EndToEndTest extends TestCase
     private const EXPECTED = [
         'PdoUserRepository.php:19 centinela.taint.sql Possible SQL injection: $_GET[\'id\'] reaches PDO::query().',
         'UserController.php:18 centinela.taint.html Possible cross-site scripting: $_GET[\'id\'] reaches echo.',
+        'helper.php:8 centinela.taint.html Possible cross-site scripting: $_GET[\'name\'] reaches echo.',
         'index.php:3 centinela.weakCipher The cipher "aes-256-ecb" is weak.',
         'index.php:4 centinela.taint.shell Possible command injection: $_GET[\'directory\'] reaches exec().',
     ];

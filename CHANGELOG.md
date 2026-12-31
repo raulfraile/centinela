@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: functions of the project with the name of a helper of Laravel, such as `e()`, were taken for it in projects
+  without Laravel, and that could hide a problem
+
 ## 0.2.0 - 2026-12-31
 
 - First support of Laravel: routes, requests, database, Eloquent, HTTP client, processes, files, responses and Blade
