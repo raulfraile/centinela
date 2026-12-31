@@ -60,6 +60,8 @@ parameters:
             'popen()': {0: shell}
             'proc_open()': {0: shell}
             'pcntl_exec()': {0: shell}
+            'mail()': {4: shell}
+            'mb_send_mail()': {4: shell}
 
             'printf()': {'*': html}
             'vprintf()': {'*': html}
@@ -189,6 +191,7 @@ parameters:
             'preg_replace()': [1, 2]
             'preg_replace_callback()': [2]
             'preg_quote()': [0]
+            'escapeshellcmd()': [0] # it still allows other options of the command
             'preg_split()': [1]
             'explode()': [1]
             'str_split()': [0]

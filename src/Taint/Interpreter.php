@@ -18,6 +18,20 @@ final class Interpreter
     private const MAX_ITERATIONS = 4;
     private const MAX_CLOSURES = 4;
 
+    /** What a value no longer carries after each filter of filter_var(). URLs, emails and domains may have anything. */
+    private const FILTERS = [
+        FILTER_VALIDATE_INT => Kind::INPUT,
+        FILTER_VALIDATE_BOOLEAN => Kind::INPUT,
+        FILTER_VALIDATE_FLOAT => Kind::INPUT,
+        FILTER_VALIDATE_MAC => Kind::INPUT,
+        FILTER_VALIDATE_IP => Kind::INPUT & ~Kind::URL, // it can be an internal address
+        FILTER_SANITIZE_NUMBER_INT => Kind::INPUT,
+        FILTER_SANITIZE_NUMBER_FLOAT => Kind::INPUT,
+        FILTER_SANITIZE_SPECIAL_CHARS => Kind::HTML,
+        FILTER_SANITIZE_FULL_SPECIAL_CHARS => Kind::HTML,
+        FILTER_SANITIZE_ADD_SLASHES => Kind::SQL,
+    ];
+
     /** Functions whose result has the same keys as their arguments */
     private const KEEP_KEYS = [
         'array_merge()' => true, 'array_replace()' => true, 'array_filter()' => true, 'array_intersect_key()' => true,
@@ -836,6 +850,10 @@ final class Interpreter
                 $result = $result->changed();
             }
         }
+        $filter = $this->filterPosition($fact->label, $specification);
+        if (null !== $filter && isset($nodes[$filter])) {
+            $result = $result->remove(self::FILTERS[$this->constant($nodes[$filter]) ?? ''] ?? 0);
+        }
         if ('realpath()' === $fact->label) {
             $result = $result->asCanonical();
         } elseif ('sprintf()' === $fact->label && isset($nodes[0])) {
@@ -1379,6 +1397,15 @@ final class Interpreter
         }
 
         return $this->constant($node) ?? '';
+    }
+
+    private function filterPosition(string $label, CallSpecification $specification): ?int
+    {
+        if ('filter_var()' === $label) {
+            return 1;
+        }
+
+        return 'filter_input()' === $label || ($specification->reads && '::filter()' === substr($label, -10)) ? 2 : null;
     }
 
     private function constant(Expr $node): ?string

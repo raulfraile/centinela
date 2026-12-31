@@ -122,3 +122,18 @@ final class Controller
         echo $payload->name; // error: html
     }
 }
+
+function bags(Request $request, \Symfony\Component\Filesystem\Filesystem $files): void
+{
+    echo $request->query->filter('x'); // error: html
+    echo $request->query->filter('x', null, FILTER_VALIDATE_INT);
+    foreach ($request->query->keys() as $key) {
+        echo $key; // error: html
+    }
+    echo implode(', ', $request->headers->keys()); // error: html
+    echo $request->getHost();
+    get_headers('https://'.$request->getHost()); // error: url
+    get_headers($request->getSchemeAndHttpHost().'/status'); // error: url
+    $files->chmod('/data/'.$request->query->get('x'), 0600); // error: path
+    $files->chmod('/data/x', 0600);
+}

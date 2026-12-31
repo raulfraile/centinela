@@ -14,6 +14,9 @@ parameters:
             'Symfony\Component\HttpFoundation\Request::getRequestUri()': input
             'Symfony\Component\HttpFoundation\Request::getUri()': input
             'Symfony\Component\HttpFoundation\Request::getQueryString()': input
+            'Symfony\Component\HttpFoundation\Request::getHost()': url # Symfony only accepts the characters of a host
+            'Symfony\Component\HttpFoundation\Request::getHttpHost()': url
+            'Symfony\Component\HttpFoundation\Request::getSchemeAndHttpHost()': url
             'Symfony\Component\HttpFoundation\Request::getUser()': input
             'Symfony\Component\HttpFoundation\Request::getPassword()': input
             'Symfony\Component\HttpFoundation\File\UploadedFile::getClientOriginalName()': input
@@ -35,6 +38,9 @@ parameters:
             'Symfony\Component\Filesystem\Filesystem::copy()': {0: path, 1: path}
             'Symfony\Component\Filesystem\Filesystem::mkdir()': {0: path}
             'Symfony\Component\Filesystem\Filesystem::touch()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::chmod()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::chown()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::chgrp()': {0: path}
             'Symfony\Component\Filesystem\Filesystem::remove()': {0: path}
             'Symfony\Component\Filesystem\Filesystem::rename()': {0: path, 1: path}
             'Symfony\Component\Filesystem\Filesystem::symlink()': {0: path, 1: path}
@@ -60,11 +66,15 @@ parameters:
             'Symfony\Component\HttpFoundation\ParameterBag::all()': [this]
             'Symfony\Component\HttpFoundation\HeaderBag::all()': [this]
             'Symfony\Component\HttpFoundation\ParameterBag::getIterator()': [this]
+            'Symfony\Component\HttpFoundation\ParameterBag::keys()': [this]
+            'Symfony\Component\HttpFoundation\HeaderBag::keys()': [this]
             'Symfony\Component\String\AbstractString::toString()': [this]
 
         reads:
             - 'Symfony\Component\HttpFoundation\ParameterBag::get()'
             - 'Symfony\Component\HttpFoundation\ParameterBag::getString()'
+            - 'Symfony\Component\HttpFoundation\ParameterBag::filter()'
+            - 'Symfony\Component\HttpFoundation\InputBag::filter()'
             - 'Symfony\Component\HttpFoundation\InputBag::get()'
             - 'Symfony\Component\HttpFoundation\InputBag::getString()'
             - 'Symfony\Component\HttpFoundation\HeaderBag::get()'

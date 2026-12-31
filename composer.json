@@ -3,8 +3,10 @@
     "description": "PHPStan extension that finds security problems in PHP and Symfony code, with taint analysis",
     "keywords": [
         "phpstan",
+        "phpstan-extension",
         "static analysis",
         "security",
+        "vulnerabilities",
         "taint analysis",
         "sql injection",
         "xss",

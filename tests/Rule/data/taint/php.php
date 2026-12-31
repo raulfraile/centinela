@@ -253,3 +253,24 @@ function comparesWithNull(string $x): bool
 {
     return null === sign($x) || '' === sign($x);
 }
+
+function mails(string $to): void
+{
+    mail($to, $_GET['subject'], $_GET['text'], [], '-f'.$_GET['from']); // error: shell
+    mail($to, $_GET['subject'], $_GET['text'], [], '-fme@example.com');
+    exec(escapeshellcmd('ls '.$_GET['options'])); // error: shell
+}
+
+function filters(string $filter): void
+{
+    $x = $_GET['x'];
+    echo filter_var($x, FILTER_VALIDATE_INT);
+    echo filter_var($x, FILTER_VALIDATE_IP);
+    get_headers('http://'.filter_var($x, FILTER_VALIDATE_IP)); // error: url
+    echo filter_var($x, FILTER_SANITIZE_SPECIAL_CHARS);
+    exec(filter_var($x, FILTER_SANITIZE_SPECIAL_CHARS)); // error: shell
+    echo filter_var($x, FILTER_VALIDATE_EMAIL); // error: html
+    echo filter_var($x); // error: html
+    echo filter_input(INPUT_GET, 'x', FILTER_VALIDATE_IP);
+    echo filter_input(INPUT_GET, 'x'); // error: html
+}

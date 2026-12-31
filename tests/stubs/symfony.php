@@ -7,6 +7,11 @@ declare(strict_types=1);
 namespace Symfony\Component\HttpFoundation {
     class ParameterBag
     {
+        public function keys(): array
+        {
+            return [];
+        }
+
         public function get(string $key, $default = null)
         {
             return $default;
@@ -26,6 +31,11 @@ namespace Symfony\Component\HttpFoundation {
     }
     class InputBag extends ParameterBag
     {
+        public function filter(string $key, $default = null, int $filter = FILTER_DEFAULT, $options = [])
+        {
+            return $default;
+        }
+
         public function get(string $key, $default = null)
         {
             return $default;
@@ -33,6 +43,11 @@ namespace Symfony\Component\HttpFoundation {
     }
     class HeaderBag
     {
+        public function keys(): array
+        {
+            return [];
+        }
+
         public function get(string $key, ?string $default = null): ?string
         {
             return $default;
@@ -40,6 +55,16 @@ namespace Symfony\Component\HttpFoundation {
     }
     class Request
     {
+        public function getHost(): string
+        {
+            return '';
+        }
+
+        public function getSchemeAndHttpHost(): string
+        {
+            return '';
+        }
+
         /** @var InputBag */
         public $query;
         /** @var InputBag */
@@ -156,6 +181,12 @@ namespace Symfony\Component\Form {
 namespace Doctrine\DBAL {
     class Connection
     {
+        public function createSavepoint(string $sql): void {}
+
+        public function rollbackSavepoint(string $sql): void {}
+
+        public function iterateAssociativeIndexed(string $sql): void {}
+
         public function executeQuery(string $sql, array $params = []): object
         {
             return $this;
@@ -170,6 +201,21 @@ namespace Doctrine\DBAL {
 namespace Doctrine\ORM {
     class QueryBuilder
     {
+        public function from(string $from, string $alias, ?string $indexBy = null): self
+        {
+            return $this;
+        }
+
+        public function set(string $key, $value): self
+        {
+            return $this;
+        }
+
+        public function add(string $name, $part): self
+        {
+            return $this;
+        }
+
         public function where(...$predicates): self
         {
             return $this;
@@ -182,5 +228,65 @@ namespace Doctrine\ORM {
         {
             return $this;
         }
+    }
+}
+
+namespace Doctrine\ORM {
+    class EntityRepository
+    {
+        public function createQueryBuilder(string $alias, ?string $indexBy = null): QueryBuilder
+        {
+            return new QueryBuilder();
+        }
+    }
+
+    class Query
+    {
+        public function setDQL(string $dqlQuery): self
+        {
+            return $this;
+        }
+    }
+}
+
+namespace Doctrine\DBAL\Query {
+    class QueryBuilder
+    {
+        public function update(string $table): self
+        {
+            return $this;
+        }
+
+        public function set(string $key, string $value): self
+        {
+            return $this;
+        }
+
+        public function values(array $values): self
+        {
+            return $this;
+        }
+
+        public function with(string $name, string $part, ?array $columns = null): self
+        {
+            return $this;
+        }
+
+        public function leftJoin(string $fromAlias, string $join, string $alias, ?string $condition = null): self
+        {
+            return $this;
+        }
+
+        public function createNamedParameter($value): string
+        {
+            return ':a';
+        }
+    }
+}
+
+namespace Symfony\Component\Filesystem {
+    class Filesystem
+    {
+        public function chmod($files, int $mode): void {}
     }
 }
