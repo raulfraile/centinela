@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-31
 
 - Fixed: the analysis stopped with an error in code with the partial calls of PHP 8.6, such as `trim(?)`
 - Input is followed through the pipe operator, `|>`
