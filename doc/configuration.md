@@ -80,6 +80,45 @@ if (!$this->hosts->isAllowed($url)) {
 $this->client->request('GET', $url); // here it is safe
 ```
 
+## Secrets and private data
+
+`@centinela-secret` marks what nobody may see, such as a key. `@centinela-private` marks personal data, that may not go
+to other services either. They work on properties, on parameters and on methods, for what they return:
+
+```php
+/** @centinela-private */
+private string $diagnosis;
+
+/** @centinela-secret */
+public function apiKey(): string
+
+/**
+ * @centinela-private $iban
+ */
+public function transfer(string $iban, int $amount): void
+```
+
+In the configuration, `secret` and `private` are kinds for sources and sanitizers. `log`, `exception`, `output`, `address`
+and `api` are the places, for sinks:
+
+```neon
+parameters:
+    centinela:
+        sources:
+            'Vendor\Vault::read()': secret
+        sinks:
+            'App\Audit::write()': {0: log}
+            'App\Ai\Client::ask()': {0: api}
+        sanitizers:
+            'App\Iban::mask()': [secret, private]
+        names:
+            - 'App\Settings::get()' # the first argument says what it returns, as in getenv('API_KEY')
+```
+
+Checks and validators do not change it: a valid password is still secret. Hashes, lengths and comparisons are not secret.
+
+For random numbers, `weakRandom` is a kind for sources, and also for sinks that need a value that nobody can guess.
+
 ## Functions of other packages
 
 The functions of the project are analysed. For the ones of other packages, the extension supposes that the result does
@@ -102,13 +141,16 @@ parameters:
 
 ## Rules
 
-All the rules are enabled. To disable some:
+All the rules are enabled, except `leakUrl`. To change it:
 
 ```neon
 parameters:
     centinela:
         rules:
             taint: false # all the rules about input, "archive" and "timing"
+            leak: false
+            leakUrl: true # secrets in the address of a request
+            weakRandom: false
             tlsVerification: false
             cipher: false
             unserialize: false

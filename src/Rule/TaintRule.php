@@ -27,9 +27,9 @@ final class TaintRule implements Rule
     /** Kinds that are reported */
     private int $kinds;
 
-    public function __construct(bool $taint = true, bool $leak = true, bool $weakRandom = true)
+    public function __construct(bool $taint = true, bool $leak = true, bool $leakUrl = true, bool $weakRandom = true)
     {
-        $this->kinds = ($taint ? Kind::CONTENT : 0) | ($leak ? Kind::PRIVATE : 0) | ($weakRandom ? Kind::WEAK_RANDOM : 0);
+        $this->kinds = ($taint ? Kind::CONTENT : 0) | ($leak ? Kind::PRIVATE & ~Kind::ADDRESS : 0) | ($leakUrl ? Kind::ADDRESS : 0) | ($weakRandom ? Kind::WEAK_RANDOM : 0);
     }
 
     public function getNodeType(): string

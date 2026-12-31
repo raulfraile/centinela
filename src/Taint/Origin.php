@@ -23,6 +23,9 @@ final class Origin
     /** Read the keys of an array, and not its values */
     public const KEYS = '(keys)';
 
+    /** Read an element of an array, without knowing which one */
+    public const ANY = '(any)';
+
     private const MAX_PATH = 2;
     private const MAX_STEPS = 8;
 
@@ -85,6 +88,11 @@ final class Origin
             return $this;
         }
 
+        // The input itself, and not one of its fields
+        if (self::ANY === $key && self::SOURCE === $this->type) {
+            return $this;
+        }
+
         // $_POST['password'], or the same field of the body of a request
         $kinds = self::SOURCE === $this->type && 0 !== ($this->kinds & Kind::INPUT) && Names::isSecret($key) ? $this->kinds | Kind::SECRET : $this->kinds;
 
@@ -107,7 +115,7 @@ final class Origin
     {
         $description = $this->id;
         foreach ($this->path as $key) {
-            $description .= self::KEYS === $key ? '' : "['".$key."']";
+            $description .= self::KEYS === $key || self::ANY === $key ? '' : "['".$key."']";
         }
 
         return $description;

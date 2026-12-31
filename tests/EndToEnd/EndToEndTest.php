@@ -13,6 +13,8 @@ final class EndToEndTest extends TestCase
 {
     private const EXPECTED = [
         'PdoUserRepository.php:19 centinela.taint.sql Possible SQL injection: $_GET[\'id\'] reaches PDO::query().',
+        'Reset.php:13 centinela.weakRandom Possible predictable secret: uniqid() reaches $token.',
+        'Reset.php:14 centinela.leak.log Possible leak in a log: Reset::$answer reaches error_log().',
         'UserController.php:18 centinela.taint.html Possible cross-site scripting: $_GET[\'id\'] reaches echo.',
         'helper.php:8 centinela.taint.html Possible cross-site scripting: $_GET[\'name\'] reaches echo.',
         'index.php:3 centinela.weakCipher The cipher "aes-256-ecb" is weak.',

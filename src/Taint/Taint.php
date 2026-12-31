@@ -121,9 +121,8 @@ final class Taint
      */
     public function read(?string $key): self
     {
-        if (null === $key) {
-            // One of several fields: it may be the password, but most of the times it is another one
-            return count($this->elements) > 1 ? $this->flat()->remove(Kind::PRIVATE) : $this->flat();
+        if (null === $key || Origin::ANY === $key) {
+            return $this->readAny();
         }
         // The keys of the known elements are written in the code
         if (isset($this->elements[$key])) {
@@ -143,6 +142,24 @@ final class Taint
         $taint->whole = $this->whole;
 
         return $taint;
+    }
+
+    private function readAny(): self
+    {
+        // One of several fields: it may be the password, but most of the times it is another one
+        $taint = count($this->elements) > 1 ? $this->flat()->remove(Kind::PRIVATE) : $this->flat();
+        $origins = [];
+        foreach ($taint->origins as $origin) {
+            $origin = $origin->read(Origin::ANY);
+            $key = $origin->key();
+            $origins[$key] = isset($origins[$key]) ? $origin->withKinds($origin->kinds | $origins[$key]->kinds) : $origin;
+        }
+
+        $result = new self($origins, []);
+        $result->whole = $taint->whole;
+        $result->canonical = $taint->canonical;
+
+        return $result;
     }
 
     public function write(?string $key, self $value): self

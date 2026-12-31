@@ -1207,7 +1207,12 @@ final class Interpreter
             }
             $property = $this->facts->property($target);
             if ($target->name instanceof Node\Identifier) {
-                $this->unpredictable($target, $target->name->name, '$'.$target->name->name, $taint);
+                $name = $target->name->name;
+                $this->unpredictable($target, $name, '$'.$name, $taint);
+                if (Names::isUnpredictable($name)) {
+                    // Already reported here, and not again where the property is read
+                    $taint = $taint->remove(Kind::WEAK_RANDOM);
+                }
             }
             if ($record && null !== $property) {
                 $this->summary->addProperty($property, $taint);

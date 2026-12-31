@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New: secrets and private data that end in logs, exceptions, debugging output or other services (`centinela.leak.*`), with
+  `#[SensitiveParameter]`, `@centinela-secret` and `@centinela-private`
+- New: tokens, passwords and keys made with `rand()`, `uniqid()` or the time (`centinela.weakRandom`)
+- New options `names` and `hashes`, and new rules `leak`, `leakUrl` (disabled) and `weakRandom`
+- Reading an unknown key of an array is followed better between functions
+
 ## 0.2.1 - 2026-12-31
 
 - Fixed: functions of the project with the name of a helper of Laravel, such as `e()`, were taken for it in projects

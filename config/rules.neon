@@ -3,6 +3,7 @@ parameters:
         rules:
             taint: true # injections
             leak: true
+            leakUrl: false # some services only accept their key in the address
             weakRandom: true
             tlsVerification: true
             cipher: true
@@ -45,6 +46,7 @@ services:
         arguments:
             taint: %centinela.rules.taint%
             leak: %centinela.rules.leak%
+            leakUrl: %centinela.rules.leakUrl%
             weakRandom: %centinela.rules.weakRandom%
         tags: [phpstan.rules.rule]
     - Centinela\Rule\Misuse\TlsVerificationRule

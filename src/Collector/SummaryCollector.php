@@ -121,6 +121,7 @@ final class SummaryCollector implements Collector
                     $taint = Taint::from(new Origin(Origin::PARAMETER, (string) $position, $kinds));
                     if (Names::isUnpredictable($property)) {
                         $interpreter->addSink('$'.$property, $parameter->getStartLine(), Kind::WEAK_RANDOM, $taint);
+                        $taint = $taint->remove(Kind::WEAK_RANDOM);
                     }
                     $interpreter->addProperty($class->getName().'::$'.$property, isset($input[$property]) ? $taint->union($input[$property]->keep($kinds)) : $taint);
                 }

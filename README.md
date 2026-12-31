@@ -88,6 +88,27 @@ Functions that are used in an unsafe way, with or without input:
 | `centinela.cookie` | Cookies without `Secure`, `HttpOnly` or `SameSite` |
 | `centinela.csrfDisabled` | Symfony forms without protection against CSRF |
 
+Secrets that can be seen, and tokens that can be guessed:
+
+| Identifier | Problem |
+|---|---|
+| `centinela.leak.log` | A password, a key or private data in a log |
+| `centinela.leak.exception` | The same, in the message of an exception |
+| `centinela.leak.output` | The same, in `var_dump()`, `print_r()`, `dd()`... |
+| `centinela.leak.api` | Private data in the body of a request to another service |
+| `centinela.leak.url` | A secret in the address of a request. Disabled by default, as some services only accept their key there |
+| `centinela.weakRandom` | A token, a password or a key made with `rand()`, `uniqid()` or the time |
+
+It knows that a value is secret by `#[SensitiveParameter]`, by the name of a field of the input or of an environment
+variable, such as `password` or `API_KEY`, and by its own annotations. Only you know which data is private:
+
+```php
+/** @centinela-private */
+private float $weight;
+```
+
+See [Secrets and private data](doc/configuration.md#secrets-and-private-data).
+
 ## Laravel
 
 It knows the requests, the query builder, Eloquent, the HTTP client, processes, files, responses and Blade. The
@@ -134,6 +155,8 @@ $this->connection->executeQuery($sql); // @phpstan-ignore centinela.taint.sql (t
 - Routes of Symfony that are not in `#[Route]` attributes.
 - In Laravel, the parameters of the routes that are added to `$router` in a loop or with a computed action, and Blade files.
 - In Laravel without Larastan, queries that start in a model and are kept in a variable: `$query = User::where(...)`.
+- Secrets that only have a telling name in a variable or a property. Use `#[SensitiveParameter]` or an annotation.
+- Private data in the request of a client that is not in the configuration, or as a whole object in a log.
 - What depends on the meaning of the code, such as missing permissions.
 
 And it may give false alarms with:

@@ -22,6 +22,7 @@ parametersSchema:
         rules: structure([
             taint: bool()
             leak: bool()
+            leakUrl: bool()
             weakRandom: bool()
             tlsVerification: bool()
             cipher: bool()

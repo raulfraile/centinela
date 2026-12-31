@@ -153,3 +153,37 @@ final class Registration
         error_log($this->data['password']); // error: leak.log
     }
 }
+
+final class Parameters
+{
+    private string $provider = '';
+
+    /** @param array<string, string> $values */
+    public function read(array $values): void
+    {
+        foreach ($values as $name => $value) {
+            if ('provider' === $name) {
+                $this->provider = $value;
+            }
+        }
+        error_log($this->provider);
+    }
+
+    public function grant(Request $request): void
+    {
+        $this->read(['provider' => (string) $request->request->get('provider'), 'password' => (string) $request->request->get('password')]);
+    }
+
+    /** @param array<string, string> $values */
+    public function only(array $values): void
+    {
+        foreach ($values as $value) {
+            error_log($value); // error: leak.log
+        }
+    }
+
+    public function change(Request $request): void
+    {
+        $this->only(['password' => (string) $request->request->get('password')]);
+    }
+}
