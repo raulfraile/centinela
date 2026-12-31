@@ -118,3 +118,38 @@ function environment(): void
     $text = print_r($key, true);
     throw new \InvalidArgumentException($text); // error: leak.exception
 }
+
+/** The field is read long after the input was stored, through two properties */
+final class Form
+{
+    /** @var array<string, string> */
+    private array $fields;
+
+    public function __construct(Request $request)
+    {
+        $this->fields = $request->request->all();
+    }
+
+    /** @return array<string, string> */
+    public function fields(): array
+    {
+        return $this->fields;
+    }
+}
+
+final class Registration
+{
+    /** @var array<string, string> */
+    private array $data = [];
+
+    public function fill(Form $form): void
+    {
+        $this->data = $form->fields();
+    }
+
+    public function check(): void
+    {
+        error_log($this->data['city']);
+        error_log($this->data['password']); // error: leak.log
+    }
+}

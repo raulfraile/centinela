@@ -16,6 +16,10 @@ final class Linker
     private const MAX_ROUNDS = 8;
     /** Times that a function may be computed again, as a limit for strange recursions */
     private const MAX_VISITS = 50;
+    /** Next to the kinds: input arrives, and any of its fields may be read */
+    private const ANY_FIELD = 1 << 30;
+    /** Next to the kinds: input arrives, and a field with the name of a secret is read */
+    private const SECRET_FIELD = 1 << 29;
 
     /** @var array<string, Summary> */
     private array $summaries = [];
@@ -281,13 +285,14 @@ final class Linker
             }
         }
 
+        $arriving = self::arriving($properties);
         foreach ($this->propertyReaches as $reach) {
             $pending = [$reach['origin']];
             $visited = [];
             while ([] !== $pending) {
                 $origin = array_pop($pending);
                 $key = $origin->key().'='.$origin->kinds;
-                if (isset($visited[$key])) {
+                if (isset($visited[$key]) || 0 === ($origin->kinds & self::through($origin, $arriving))) {
                     continue;
                 }
                 $visited[$key] = true;
@@ -306,6 +311,64 @@ final class Linker
                 }
             }
         }
+    }
+
+    /**
+     * Kinds that may arrive at each property from a source, without looking at the keys of the arrays. It may be too
+     * much, but never too little: most of the properties get nothing, and do not have to be followed.
+     *
+     * @param array<string, Taint> $properties
+     *
+     * @return array<string, int>
+     */
+    private static function arriving(array $properties): array
+    {
+        $arriving = [];
+        $readers = [];
+        foreach ($properties as $property => $taint) {
+            foreach ($taint->origins() as $origin) {
+                if (Origin::PROPERTY === $origin->type) {
+                    $readers[$origin->id][] = [$property, $origin];
+                } elseif (Origin::SOURCE === $origin->type) {
+                    $kinds = 0 !== ($origin->kinds & Kind::INPUT) ? $origin->kinds | self::ANY_FIELD : $origin->kinds;
+                    $arriving[$property] = ($arriving[$property] ?? 0) | $kinds;
+                }
+            }
+        }
+
+        $pending = array_keys($arriving);
+        while ([] !== $pending) {
+            $property = array_pop($pending);
+            foreach ($readers[$property] ?? [] as [$reader, $origin]) {
+                $known = $arriving[$reader] ?? 0;
+                $kinds = self::through($origin, $arriving);
+                $arriving[$reader] = $known | ($kinds & $origin->kinds) | ($kinds & (self::ANY_FIELD | self::SECRET_FIELD));
+                if ($arriving[$reader] !== $known) {
+                    $pending[] = $reader;
+                }
+            }
+        }
+
+        return $arriving;
+    }
+
+    /**
+     * Kinds that may arrive through a property, when some of its keys are read.
+     *
+     * @param array<string, int> $arriving
+     */
+    private static function through(Origin $origin, array $arriving): int
+    {
+        $kinds = $arriving[$origin->id] ?? 0;
+        if (0 !== ($kinds & self::ANY_FIELD)) {
+            foreach ($origin->path as $name) {
+                if (Names::isSecret($name)) {
+                    $kinds |= self::SECRET_FIELD;
+                }
+            }
+        }
+
+        return 0 !== ($kinds & self::SECRET_FIELD) ? $kinds | Kind::SECRET : $kinds;
     }
 
     /**

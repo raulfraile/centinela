@@ -532,6 +532,17 @@ final class Interpreter
         return $taint;
     }
 
+    /**
+     * The result of an operation with numbers. Only what is known here to be secret or random counts: following all the
+     * numbers of a program from one function to another would take too long.
+     */
+    private static function calculated(Taint $left, Taint $right): Taint
+    {
+        return self::mixed($left->flat()->union($right->flat())->keep(Kind::NATURE)->changed()->map(static function (Origin $origin): Taint {
+            return Origin::SOURCE === $origin->type ? Taint::from($origin) : Taint::none();
+        }));
+    }
+
     private function superglobal(string $name, Expr $node): Taint
     {
         $kinds = $this->specification->variable($name);
@@ -616,7 +627,7 @@ final class Interpreter
             } elseif ($node instanceof Expr\AssignOp\Plus) {
                 $taint = $before->union($taint);
             } else {
-                $taint = self::mixed($before->flat()->union($taint->flat())->keep(Kind::NATURE));
+                $taint = self::calculated($before, $taint);
             }
         }
         $this->assign($node->var, $taint, $state);
@@ -669,7 +680,7 @@ final class Interpreter
         }
         $isArithmetic = $node instanceof Expr\BinaryOp\Plus || $node instanceof Expr\BinaryOp\Minus || $node instanceof Expr\BinaryOp\Mul || $node instanceof Expr\BinaryOp\Div || $node instanceof Expr\BinaryOp\Mod || $node instanceof Expr\BinaryOp\BitwiseXor;
 
-        return $isArithmetic ? self::mixed($left->flat()->union($right->flat())->keep(Kind::NATURE)->changed()) : Taint::none();
+        return $isArithmetic ? self::calculated($left, $right) : Taint::none();
     }
 
     private function pipe(Expr\BinaryOp\Pipe $node, Taint $value, State $state): Taint

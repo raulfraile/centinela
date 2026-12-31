@@ -122,7 +122,8 @@ final class Taint
     public function read(?string $key): self
     {
         if (null === $key) {
-            return $this->flat();
+            // One of several fields: it may be the password, but most of the times it is another one
+            return count($this->elements) > 1 ? $this->flat()->remove(Kind::PRIVATE) : $this->flat();
         }
         // The keys of the known elements are written in the code
         if (isset($this->elements[$key])) {
