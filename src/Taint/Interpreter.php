@@ -842,7 +842,7 @@ final class Interpreter
         foreach ($specification->sinks as $position => $kinds) {
             foreach ('*' === $position ? array_keys($taints) : [$position] as $argument) {
                 $taint = 'this' === $argument ? $object : $taints[$argument] ?? Taint::none();
-                if ($taint->isEmpty()) {
+                if ($taint->isEmpty() || ($specification->textOnly && isset($nodes[$argument]) && $this->facts->isArray($nodes[$argument]))) {
                     continue;
                 }
                 $allowed = $kinds;

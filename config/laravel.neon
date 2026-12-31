@@ -1,0 +1,316 @@
+parameters:
+    centinela:
+        sources:
+            'Illuminate\Http\Request::$*': input # $request->name
+            'Illuminate\Http\Request::input()': input
+            'Illuminate\Http\Request::query()': input
+            'Illuminate\Http\Request::post()': input
+            'Illuminate\Http\Request::cookie()': input
+            'Illuminate\Http\Request::header()': input
+            'Illuminate\Http\Request::server()': input
+            'Illuminate\Http\Request::json()': input
+            'Illuminate\Http\Request::route()': input
+            'Illuminate\Http\Request::string()': input
+            'Illuminate\Http\Request::str()': input
+            'Illuminate\Http\Request::all()': input
+            'Illuminate\Http\Request::only()': input
+            'Illuminate\Http\Request::except()': input
+            'Illuminate\Http\Request::keys()': input
+            'Illuminate\Http\Request::array()': input
+            'Illuminate\Http\Request::collect()': input
+            'Illuminate\Http\Request::fluent()': input
+            'Illuminate\Http\Request::segment()': input
+            'Illuminate\Http\Request::segments()': input
+            'Illuminate\Http\Request::path()': input
+            'Illuminate\Http\Request::decodedPath()': input
+            'Illuminate\Http\Request::url()': input
+            'Illuminate\Http\Request::fullUrl()': input
+            'Illuminate\Http\Request::fullUrlWithQuery()': input
+            'Illuminate\Http\Request::fullUrlWithoutQuery()': input
+            'Illuminate\Http\Request::userAgent()': input
+            'Illuminate\Http\Request::bearerToken()': input
+            'Illuminate\Http\Request::old()': input
+            'Illuminate\Http\Request::validate()': input
+            'Illuminate\Http\Request::getContent()': input
+            'Illuminate\Http\Request::host()': url
+            'Illuminate\Http\Request::httpHost()': url
+            'Illuminate\Http\Request::schemeAndHttpHost()': url
+            'Illuminate\Http\Request::root()': url
+            'Illuminate\Support\Facades\Request::input()': input
+            'Illuminate\Support\Facades\Request::query()': input
+            'Illuminate\Support\Facades\Request::post()': input
+            'Illuminate\Support\Facades\Request::cookie()': input
+            'Illuminate\Support\Facades\Request::header()': input
+            'Illuminate\Support\Facades\Request::server()': input
+            'Illuminate\Support\Facades\Request::json()': input
+            'Illuminate\Support\Facades\Request::route()': input
+            'Illuminate\Support\Facades\Request::string()': input
+            'Illuminate\Support\Facades\Request::str()': input
+            'Illuminate\Support\Facades\Request::all()': input
+            'Illuminate\Support\Facades\Request::only()': input
+            'Illuminate\Support\Facades\Request::except()': input
+            'Illuminate\Support\Facades\Request::keys()': input
+            'Illuminate\Support\Facades\Request::array()': input
+            'Illuminate\Support\Facades\Request::collect()': input
+            'Illuminate\Support\Facades\Request::fluent()': input
+            'Illuminate\Support\Facades\Request::segment()': input
+            'Illuminate\Support\Facades\Request::segments()': input
+            'Illuminate\Support\Facades\Request::path()': input
+            'Illuminate\Support\Facades\Request::decodedPath()': input
+            'Illuminate\Support\Facades\Request::url()': input
+            'Illuminate\Support\Facades\Request::fullUrl()': input
+            'Illuminate\Support\Facades\Request::fullUrlWithQuery()': input
+            'Illuminate\Support\Facades\Request::fullUrlWithoutQuery()': input
+            'Illuminate\Support\Facades\Request::userAgent()': input
+            'Illuminate\Support\Facades\Request::bearerToken()': input
+            'Illuminate\Support\Facades\Request::old()': input
+            'Illuminate\Support\Facades\Request::validate()': input
+            'Illuminate\Support\Facades\Request::getContent()': input
+            'Illuminate\Support\Facades\Request::host()': url
+            'Illuminate\Support\Facades\Request::httpHost()': url
+            'Illuminate\Support\Facades\Request::schemeAndHttpHost()': url
+            'Illuminate\Support\Facades\Request::root()': url
+            'Illuminate\Foundation\Http\FormRequest::validated()': input
+            'Illuminate\Foundation\Http\FormRequest::safe()': input
+            'request()': input
+            'old()': input
+            'Illuminate\Http\UploadedFile::clientExtension()': input
+
+        sinks:
+            'Illuminate\Support\Facades\DB::select()': {0: sql}
+            'Illuminate\Support\Facades\DB::selectOne()': {0: sql}
+            'Illuminate\Support\Facades\DB::scalar()': {0: sql}
+            'Illuminate\Support\Facades\DB::selectResultSets()': {0: sql}
+            'Illuminate\Support\Facades\DB::selectFromWriteConnection()': {0: sql}
+            'Illuminate\Support\Facades\DB::cursor()': {0: sql}
+            'Illuminate\Support\Facades\DB::insert()': {0: sql}
+            'Illuminate\Support\Facades\DB::update()': {0: sql}
+            'Illuminate\Support\Facades\DB::delete()': {0: sql}
+            'Illuminate\Support\Facades\DB::statement()': {0: sql}
+            'Illuminate\Support\Facades\DB::affectingStatement()': {0: sql}
+            'Illuminate\Support\Facades\DB::unprepared()': {0: sql}
+            'Illuminate\Support\Facades\DB::raw()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::select()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::selectOne()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::scalar()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::selectResultSets()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::selectFromWriteConnection()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::cursor()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::insert()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::update()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::delete()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::statement()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::affectingStatement()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::unprepared()': {0: sql}
+            'Illuminate\Database\ConnectionInterface::raw()': {0: sql}
+            'Illuminate\Database\DatabaseManager::select()': {0: sql}
+            'Illuminate\Database\DatabaseManager::selectOne()': {0: sql}
+            'Illuminate\Database\DatabaseManager::scalar()': {0: sql}
+            'Illuminate\Database\DatabaseManager::selectResultSets()': {0: sql}
+            'Illuminate\Database\DatabaseManager::selectFromWriteConnection()': {0: sql}
+            'Illuminate\Database\DatabaseManager::cursor()': {0: sql}
+            'Illuminate\Database\DatabaseManager::insert()': {0: sql}
+            'Illuminate\Database\DatabaseManager::update()': {0: sql}
+            'Illuminate\Database\DatabaseManager::delete()': {0: sql}
+            'Illuminate\Database\DatabaseManager::statement()': {0: sql}
+            'Illuminate\Database\DatabaseManager::affectingStatement()': {0: sql}
+            'Illuminate\Database\DatabaseManager::unprepared()': {0: sql}
+            'Illuminate\Database\DatabaseManager::raw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::whereRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::orWhereRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::havingRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::orHavingRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::orderByRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::groupByRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::selectRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::fromRaw()': {0: sql}
+            'Illuminate\Contracts\Database\Query\Builder::rawValue()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::whereRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::orWhereRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::havingRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::orHavingRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::orderByRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::groupByRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::selectRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::fromRaw()': {0: sql}
+            'Illuminate\Database\Eloquent\Model::rawValue()': {0: sql}
+            'Illuminate\Database\Query\Expression::__construct()': {0: sql}
+            'Illuminate\Support\Facades\Process::command()': {0: shell}
+            'Illuminate\Support\Facades\Process::run()': {0: shell}
+            'Illuminate\Support\Facades\Process::start()': {0: shell}
+            'Illuminate\Process\PendingProcess::command()': {0: shell}
+            'Illuminate\Process\PendingProcess::run()': {0: shell}
+            'Illuminate\Process\PendingProcess::start()': {0: shell}
+            'Illuminate\Process\Factory::command()': {0: shell}
+            'Illuminate\Process\Factory::run()': {0: shell}
+            'Illuminate\Process\Factory::start()': {0: shell}
+            'Illuminate\Support\Facades\Http::get()': {0: url}
+            'Illuminate\Support\Facades\Http::head()': {0: url}
+            'Illuminate\Support\Facades\Http::query()': {0: url}
+            'Illuminate\Support\Facades\Http::post()': {0: url}
+            'Illuminate\Support\Facades\Http::patch()': {0: url}
+            'Illuminate\Support\Facades\Http::put()': {0: url}
+            'Illuminate\Support\Facades\Http::delete()': {0: url}
+            'Illuminate\Support\Facades\Http::baseUrl()': {0: url}
+            'Illuminate\Support\Facades\Http::send()': {1: url}
+            'Illuminate\Http\Client\PendingRequest::get()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::head()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::query()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::post()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::patch()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::put()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::delete()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::baseUrl()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::send()': {1: url}
+            'Illuminate\Http\Client\Factory::get()': {0: url}
+            'Illuminate\Http\Client\Factory::head()': {0: url}
+            'Illuminate\Http\Client\Factory::query()': {0: url}
+            'Illuminate\Http\Client\Factory::post()': {0: url}
+            'Illuminate\Http\Client\Factory::patch()': {0: url}
+            'Illuminate\Http\Client\Factory::put()': {0: url}
+            'Illuminate\Http\Client\Factory::delete()': {0: url}
+            'Illuminate\Http\Client\Factory::baseUrl()': {0: url}
+            'Illuminate\Http\Client\Factory::send()': {1: url}
+            'Illuminate\Support\Facades\File::get()': {0: path}
+            'Illuminate\Support\Facades\File::json()': {0: path}
+            'Illuminate\Support\Facades\File::sharedGet()': {0: path}
+            'Illuminate\Support\Facades\File::lines()': {0: path}
+            'Illuminate\Support\Facades\File::put()': {0: path}
+            'Illuminate\Support\Facades\File::replace()': {0: path}
+            'Illuminate\Support\Facades\File::prepend()': {0: path}
+            'Illuminate\Support\Facades\File::append()': {0: path}
+            'Illuminate\Support\Facades\File::delete()': {0: path}
+            'Illuminate\Support\Facades\File::files()': {0: path}
+            'Illuminate\Support\Facades\File::allFiles()': {0: path}
+            'Illuminate\Support\Facades\File::makeDirectory()': {0: path}
+            'Illuminate\Support\Facades\File::deleteDirectory()': {0: path}
+            'Illuminate\Support\Facades\File::move()': {0: path, 1: path}
+            'Illuminate\Support\Facades\File::copy()': {0: path, 1: path}
+            'Illuminate\Support\Facades\File::link()': {0: path, 1: path}
+            'Illuminate\Support\Facades\File::getRequire()': {0: include}
+            'Illuminate\Support\Facades\File::requireOnce()': {0: include}
+            'Illuminate\Filesystem\Filesystem::get()': {0: path}
+            'Illuminate\Filesystem\Filesystem::json()': {0: path}
+            'Illuminate\Filesystem\Filesystem::sharedGet()': {0: path}
+            'Illuminate\Filesystem\Filesystem::lines()': {0: path}
+            'Illuminate\Filesystem\Filesystem::put()': {0: path}
+            'Illuminate\Filesystem\Filesystem::replace()': {0: path}
+            'Illuminate\Filesystem\Filesystem::prepend()': {0: path}
+            'Illuminate\Filesystem\Filesystem::append()': {0: path}
+            'Illuminate\Filesystem\Filesystem::delete()': {0: path}
+            'Illuminate\Filesystem\Filesystem::files()': {0: path}
+            'Illuminate\Filesystem\Filesystem::allFiles()': {0: path}
+            'Illuminate\Filesystem\Filesystem::makeDirectory()': {0: path}
+            'Illuminate\Filesystem\Filesystem::deleteDirectory()': {0: path}
+            'Illuminate\Filesystem\Filesystem::move()': {0: path, 1: path}
+            'Illuminate\Filesystem\Filesystem::copy()': {0: path, 1: path}
+            'Illuminate\Filesystem\Filesystem::link()': {0: path, 1: path}
+            'Illuminate\Filesystem\Filesystem::getRequire()': {0: include}
+            'Illuminate\Filesystem\Filesystem::requireOnce()': {0: include}
+            'redirect()': {0: redirect}
+            'Illuminate\Support\Facades\Redirect::to()': {0: redirect}
+            'Illuminate\Support\Facades\Redirect::away()': {0: redirect}
+            'Illuminate\Support\Facades\Redirect::guest()': {0: redirect}
+            'Illuminate\Support\Facades\Redirect::secure()': {0: redirect}
+            'Illuminate\Routing\Redirector::to()': {0: redirect}
+            'Illuminate\Routing\Redirector::away()': {0: redirect}
+            'Illuminate\Routing\Redirector::guest()': {0: redirect}
+            'Illuminate\Routing\Redirector::secure()': {0: redirect}
+            'response()': {0: html}
+            'Illuminate\Http\Response::__construct()': {0: html}
+            'Illuminate\Support\Facades\Response::make()': {0: html}
+            'Illuminate\Support\Facades\Response::download()': {0: path}
+            'Illuminate\Support\Facades\Response::file()': {0: path}
+            'Illuminate\Support\Facades\Response::redirectTo()': {0: redirect}
+            'Illuminate\Contracts\Routing\ResponseFactory::make()': {0: html}
+            'Illuminate\Contracts\Routing\ResponseFactory::download()': {0: path}
+            'Illuminate\Contracts\Routing\ResponseFactory::file()': {0: path}
+            'Illuminate\Contracts\Routing\ResponseFactory::redirectTo()': {0: redirect}
+            'Illuminate\Support\HtmlString::__construct()': {0: html}
+            'Illuminate\Support\Facades\Blade::render()': {0: template}
+            'Illuminate\Support\Facades\Blade::compileString()': {0: template}
+            'Illuminate\View\Compilers\BladeCompiler::render()': {0: template}
+            'Illuminate\View\Compilers\BladeCompiler::compileString()': {0: template}
+
+        textOnly: # an array is JSON, or the arguments of a command without a shell
+            - 'response()'
+            - 'Illuminate\Http\Response::__construct()'
+            - 'Illuminate\Support\Facades\Response::make()'
+            - 'Illuminate\Contracts\Routing\ResponseFactory::make()'
+            - 'Illuminate\Support\Facades\Process::command()'
+            - 'Illuminate\Support\Facades\Process::run()'
+            - 'Illuminate\Support\Facades\Process::start()'
+            - 'Illuminate\Process\PendingProcess::command()'
+            - 'Illuminate\Process\PendingProcess::run()'
+            - 'Illuminate\Process\PendingProcess::start()'
+            - 'Illuminate\Process\Factory::command()'
+            - 'Illuminate\Process\Factory::run()'
+            - 'Illuminate\Process\Factory::start()'
+
+        sanitizers:
+            'e()': html
+            'Illuminate\Support\Facades\DB::escape()': sql
+            'Illuminate\Database\Connection::escape()': sql
+            'Illuminate\Support\Str::slug()': all
+
+        passes:
+            'str()': [0]
+            'collect()': [0]
+            'data_get()': [0, 2]
+            'Illuminate\Support\Arr::get()': [0, 2]
+            'Illuminate\Support\Str::of()': [0]
+            'Illuminate\Support\Str::lower()': [0]
+            'Illuminate\Support\Str::upper()': [0]
+            'Illuminate\Support\Str::title()': [0]
+            'Illuminate\Support\Str::trim()': [0]
+            'Illuminate\Support\Str::squish()': [0]
+            'Illuminate\Support\Str::limit()': [0]
+            'Illuminate\Support\Str::ascii()': [0]
+            'Illuminate\Support\Str::finish()': [0]
+            'Illuminate\Support\Str::start()': [0]
+            'Illuminate\Support\Str::after()': [0]
+            'Illuminate\Support\Str::before()': [0]
+            'Illuminate\Support\Str::between()': [0]
+            'Illuminate\Support\Str::replaceFirst()': [0]
+            'Illuminate\Support\Str::substr()': [0]
+            'Illuminate\Support\Stringable::toString()': [this]
+            'Illuminate\Support\Stringable::value()': [this]
+            'Illuminate\Support\Stringable::lower()': [this]
+            'Illuminate\Support\Stringable::upper()': [this]
+            'Illuminate\Support\Stringable::title()': [this]
+            'Illuminate\Support\Stringable::trim()': [this]
+            'Illuminate\Support\Stringable::ltrim()': [this]
+            'Illuminate\Support\Stringable::rtrim()': [this]
+            'Illuminate\Support\Stringable::squish()': [this]
+            'Illuminate\Support\Stringable::limit()': [this]
+            'Illuminate\Support\Stringable::ascii()': [this]
+            'Illuminate\Support\Stringable::after()': [this]
+            'Illuminate\Support\Stringable::before()': [this]
+            'Illuminate\Support\Stringable::between()': [this]
+            'Illuminate\Support\Stringable::explode()': [this]
+            'Illuminate\Support\Stringable::substr()': [this]
+            'Illuminate\Support\Stringable::__toString()': [this]
+            'Illuminate\Support\Stringable::append()': [this, 0]
+            'Illuminate\Support\Stringable::prepend()': [this, 0]
+            'Illuminate\Support\Stringable::finish()': [this, 0]
+            'Illuminate\Support\Stringable::start()': [this, 0]
+            'Illuminate\Support\Collection::all()': [this]
+            'Illuminate\Support\Collection::first()': [this]
+            'Illuminate\Support\Collection::last()': [this]
+            'Illuminate\Support\Collection::values()': [this]
+            'Illuminate\Support\Collection::toArray()': [this]
+            'Illuminate\Support\Collection::implode()': [this]
+            'Illuminate\Support\Collection::join()': [this]
+            'Illuminate\Support\Collection::pluck()': [this]
+            'Illuminate\Support\Collection::filter()': [this]
+            'Illuminate\Support\Collection::only()': [this]
+            'Illuminate\Support\Collection::except()': [this]
+            'Illuminate\Support\Collection::get()': [this]
+            'Illuminate\Support\ValidatedInput::all()': [this]
+            'Illuminate\Support\ValidatedInput::input()': [this]
+            'Illuminate\Support\ValidatedInput::only()': [this]
+            'Illuminate\Support\ValidatedInput::except()': [this]
+            'Illuminate\Support\ValidatedInput::string()': [this]
+            'Illuminate\Support\ValidatedInput::str()': [this]
+            'Illuminate\Support\ValidatedInput::collect()': [this]
+            'Illuminate\Support\ValidatedInput::toArray()': [this]

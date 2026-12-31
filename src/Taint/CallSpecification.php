@@ -27,4 +27,6 @@ final class CallSpecification
     public array $checks = [];
     /** The result is the element of the object whose key is the first argument */
     public bool $reads = false;
+    /** An array is harmless as an argument, such as one that becomes JSON */
+    public bool $textOnly = false;
 }

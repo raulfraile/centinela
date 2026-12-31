@@ -29,8 +29,9 @@ final class Specification
      * @param list<string>                                                $reads
      * @param array<string, array<int, string|list<string>>>       $validators
      * @param array<string, array<int, string|list<string>>>       $checks
+     * @param list<string> $textOnly
      */
-    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators, array $checks)
+    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators, array $checks, array $textOnly = [])
     {
         foreach ($sources as $name => $kinds) {
             $kinds = 'input' === $kinds ? Kind::INPUT : Kind::fromNames($kinds);
@@ -69,6 +70,9 @@ final class Specification
         foreach ($reads as $name) {
             $this->call($name)->reads = true;
         }
+        foreach ($textOnly as $name) {
+            $this->call($name)->textOnly = true;
+        }
     }
 
     public function variable(string $name): int
@@ -89,6 +93,16 @@ final class Specification
         }
 
         return 0;
+    }
+
+    /**
+     * Kinds of the properties that a class only has through __get(), declared as "Class::$*".
+     *
+     * @param list<string> $classes the class and its ancestors
+     */
+    public function magicProperty(array $classes): int
+    {
+        return $this->property($classes, '*');
     }
 
     public function function(string $name): ?CallSpecification

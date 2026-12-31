@@ -66,6 +66,9 @@ final class FactRecorder
                     foreach (Arguments::all($node) as $argument) {
                         if (null !== $argument) {
                             $this->recordConstant($argument->value, $scope, $facts);
+                            if ($call->specification->textOnly && $scope->getType($argument->value)->isArray()->yes()) {
+                                $facts->setArray($argument->value);
+                            }
                         }
                     }
                 }
@@ -126,7 +129,9 @@ final class FactRecorder
     {
         foreach (TypeCombinator::removeNull($type)->getObjectClassReflections() as $class) {
             $source = $this->specification->property(self::withAncestors($class), $name);
-            if ($class->hasNativeProperty($name)) {
+            // From outside, a property that is not public is also read through __get()
+            $isOwn = ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) && $node->var instanceof Expr\Variable && 'this' === $node->var->name;
+            if ($class->hasNativeProperty($name) && ($isOwn || $class->getNativeProperty($name)->isPublic() || 0 === $this->specification->magicProperty(self::withAncestors($class)))) {
                 $property = $class->getNativeProperty($name);
                 if (!self::isSafe($property->getNativeType())) {
                     $facts->addProperty($node, $property->getDeclaringClass()->getName().'::$'.$name, $source);
@@ -134,6 +139,7 @@ final class FactRecorder
 
                 return;
             }
+            $source |= $this->specification->magicProperty(self::withAncestors($class));
             if (0 !== $source) {
                 $facts->addProperty($node, $class->getName().'::$'.$name, $source);
 

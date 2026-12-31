@@ -2,6 +2,7 @@ includes:
     - config/php.neon
     - config/symfony.neon
     - config/doctrine.neon
+    - config/laravel.neon
     - config/rules.neon
 
 parametersSchema:
@@ -12,6 +13,7 @@ parametersSchema:
         passes: arrayOf(listOf(anyOf(int(), string())), string())
         writes: arrayOf(arrayOf(listOf(anyOf(int(), string()))), string())
         reads: listOf(string())
+        textOnly: listOf(string())
         validators: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
         checks: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
         rules: structure([
@@ -36,6 +38,7 @@ services:
             passes: %centinela.passes%
             writes: %centinela.writes%
             reads: %centinela.reads%
+            textOnly: %centinela.textOnly%
             validators: %centinela.validators%
             checks: %centinela.checks%
     - Centinela\Taint\FactRecorder

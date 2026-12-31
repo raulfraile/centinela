@@ -21,6 +21,8 @@ final class Facts
     private array $safe = [];
     /** @var array<string, true> arrays whose keys cannot carry anything dangerous */
     private array $safeKeys = [];
+    /** @var array<string, true> arguments that are always an array */
+    private array $arrays = [];
     /** @var array<string, string> */
     private array $constants = [];
 
@@ -68,6 +70,16 @@ final class Facts
     public function hasSafeKeys(Expr $node): bool
     {
         return isset($this->safeKeys[self::key($node)]);
+    }
+
+    public function setArray(Expr $node): void
+    {
+        $this->arrays[self::key($node)] = true;
+    }
+
+    public function isArray(Expr $node): bool
+    {
+        return isset($this->arrays[self::key($node)]);
     }
 
     public function setConstant(Expr $node, string $value): void

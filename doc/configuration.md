@@ -96,6 +96,8 @@ parameters:
             'Vendor\parse()': {1: [0]} # parse($text, &$result)
         reads:
             - 'Vendor\Bag::get()' # the element of the object whose key is the first argument
+        textOnly:
+            - 'Vendor\respond()' # an array is harmless in its arguments, as it becomes JSON
 ```
 
 ## Rules
