@@ -56,17 +56,21 @@ final class FactRecorder
             }
         } elseif ($node instanceof Expr\ClassConstFetch || $node instanceof Expr\ConstFetch) {
             $this->recordConstant($node, $scope, $facts);
-        } elseif ($node instanceof Expr\CallLike && !$node->isFirstClassCallable()) {
+        } elseif ($node instanceof Expr\BinaryOp\Pipe) {
+            $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+        } elseif ($node instanceof Expr\CallLike) {
             $call = $this->call($node, $scope);
             if (null !== $call) {
                 $facts->addCall($node, $call);
                 if (null !== $call->specification) {
-                    foreach ($node->getArgs() as $argument) {
-                        $this->recordConstant($argument->value, $scope, $facts);
+                    foreach (Arguments::all($node) as $argument) {
+                        if (null !== $argument) {
+                            $this->recordConstant($argument->value, $scope, $facts);
+                        }
                     }
                 }
             }
-            if (!$node instanceof Expr\New_) {
+            if (!$node instanceof Expr\New_ && null !== Arguments::complete($node)) {
                 $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
             }
         }
@@ -237,8 +241,9 @@ final class FactRecorder
             }
         }
 
-        foreach (array_values($node->getArgs()) as $position => $argument) {
-            $call->positions[$position] = null !== $argument->name ? $names[$argument->name->name] ?? $position : $position;
+        foreach (array_values($node->getRawArgs()) as $position => $argument) {
+            $name = $argument instanceof Node\VariadicPlaceholder ? null : $argument->name;
+            $call->positions[$position] = null !== $name ? $names[$name->name] ?? $position : $position;
         }
     }
 

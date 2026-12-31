@@ -585,6 +585,9 @@ final class Interpreter
     private function operation(Expr\BinaryOp $node, State $state): Taint
     {
         $left = $this->evaluate($node->left, $state);
+        if ($node instanceof Expr\BinaryOp\Pipe) {
+            return $this->pipe($node, $left, $state);
+        }
 
         $and = $node instanceof Expr\BinaryOp\BooleanAnd || $node instanceof Expr\BinaryOp\LogicalAnd;
         if ($and || $node instanceof Expr\BinaryOp\BooleanOr || $node instanceof Expr\BinaryOp\LogicalOr) {
@@ -620,6 +623,25 @@ final class Interpreter
 
         // The union of two arrays, unless one of them is a number
         return $node instanceof Expr\BinaryOp\Plus && !$this->isNumber($node->left) && !$this->isNumber($node->right) ? $left->union($right) : Taint::none();
+    }
+
+    private function pipe(Expr\BinaryOp\Pipe $node, Taint $value, State $state): Taint
+    {
+        $function = $node->right;
+        if ($function instanceof Expr\Variable && is_string($function->name)) {
+            $function = $this->closures[$function->name] ?? $function;
+        }
+
+        if ($function instanceof Expr\CallLike) {
+            $result = $this->call($function, $state, $value);
+        } elseif ($function instanceof Expr\Closure || $function instanceof Expr\ArrowFunction) {
+            $result = $this->closure($function, [$value], $state);
+        } else {
+            $this->sink($node->right, 'a dynamic function call', Kind::CALLABLE, $this->evaluate($node->right, $state));
+            $result = Taint::none();
+        }
+
+        return $this->facts->isSafe($node) ? Taint::none() : $result;
     }
 
     /**
@@ -737,7 +759,10 @@ final class Interpreter
         return $taint;
     }
 
-    private function call(Expr\CallLike $node, State $state): Taint
+    /**
+     * @param Taint|null $piped the value that a pipe passes to a call that is not complete, as in "$value |> f(?)"
+     */
+    private function call(Expr\CallLike $node, State $state, ?Taint $piped = null): Taint
     {
         $object = Taint::none();
         if ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) {
@@ -749,21 +774,26 @@ final class Interpreter
             $name = $this->evaluate($node->name, $state);
             $this->sink($node->name, 'a dynamic function call', Kind::CALLABLE, $name);
         }
-        if ($node->isFirstClassCallable()) {
+        if ($node->isFirstClassCallable() && null === $piped) {
             return Taint::none();
         }
 
         $fact = $this->facts->call($node);
-        $arguments = array_values($node->getArgs());
+        $arguments = Arguments::all($node);
+        $isCall = null !== $piped || !in_array(null, $arguments, true);
         $values = [];
         foreach ($arguments as $position => $argument) {
+            if (null === $argument) {
+                $values[$position] = $piped ?? Taint::none();
+                continue;
+            }
             $values[$position] = $this->evaluate($argument->value, $state);
         }
 
         if ($node instanceof Expr\FuncCall && $node->name instanceof Expr) {
             $closure = $node->name instanceof Expr\Variable && is_string($node->name->name) ? $this->closures[$node->name->name] ?? null : $node->name;
 
-            return $closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction ? $this->closure($closure, $values, $state) : Taint::none();
+            return $isCall && ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) ? $this->closure($closure, $values, $state) : Taint::none();
         }
         if (null === $fact) {
             return Taint::none();
@@ -774,7 +804,8 @@ final class Interpreter
         $nodes = [];
         foreach ($values as $position => $value) {
             $parameter = $fact->positions[$position] ?? $position;
-            if ($arguments[$position]->unpack) {
+            $argument = $arguments[$position];
+            if (null !== $argument && $argument->unpack) {
                 $value = $value->flat();
                 foreach ([$parameter, $parameter + 1, $parameter + 2] as $target) {
                     $taints[$target] = isset($taints[$target]) ? $taints[$target]->union($value) : $value;
@@ -782,7 +813,9 @@ final class Interpreter
                 continue;
             }
             $taints[$parameter] = $value;
-            $nodes[$parameter] = $arguments[$position]->value;
+            if (null !== $argument) {
+                $nodes[$parameter] = $argument->value;
+            }
         }
 
         if (null !== $fact->specification) {
@@ -792,6 +825,9 @@ final class Interpreter
         }
 
         $result = $this->higherOrder($fact->label, $arguments, $taints, $result, $state);
+        if (!$isCall) {
+            return Taint::none();
+        }
         if ($fact->never) {
             $state->dead = true;
         }
@@ -975,7 +1011,7 @@ final class Interpreter
     }
 
     /**
-     * @param list<Node\Arg>    $arguments
+     * @param list<Node\Arg|null> $arguments
      * @param array<int, Taint> $taints
      */
     private function higherOrder(string $label, array $arguments, array $taints, Taint $result, State $state): Taint
@@ -1144,11 +1180,8 @@ final class Interpreter
 
     private function assumeCall(Expr\FuncCall $node, bool $truth, State $state): void
     {
-        if ($node->isFirstClassCallable()) {
-            return;
-        }
-        $arguments = array_values($node->getArgs());
-        if ([] === $arguments) {
+        $arguments = Arguments::complete($node);
+        if (null === $arguments || [] === $arguments) {
             return;
         }
 
@@ -1177,7 +1210,7 @@ final class Interpreter
      */
     private function assumePrefix(Expr\FuncCall $node, State $state): void
     {
-        $arguments = array_values($node->getArgs());
+        $arguments = Arguments::complete($node);
         if (!isset($arguments[1])) {
             return;
         }
@@ -1251,8 +1284,12 @@ final class Interpreter
             $node = $node->var;
         }
         // in_array(strtolower($name), [...]) also checks $name
-        while ($node instanceof Expr\FuncCall && !$node->isFirstClassCallable() && isset($node->getArgs()[0]) && self::isFunction($node, ['strtolower', 'strtoupper', 'mb_strtolower', 'mb_strtoupper'])) {
-            $node = $node->getArgs()[0]->value;
+        while ($node instanceof Expr\FuncCall && self::isFunction($node, ['strtolower', 'strtoupper', 'mb_strtolower', 'mb_strtoupper'])) {
+            $arguments = Arguments::complete($node);
+            if (!isset($arguments[0])) {
+                break;
+            }
+            $node = $arguments[0]->value;
         }
         if ($node instanceof Expr\Variable || $node instanceof Expr\ArrayDimFetch || $node instanceof Expr\PropertyFetch || $node instanceof Expr\StaticPropertyFetch) {
             $taint = $this->quiet($node, $state);

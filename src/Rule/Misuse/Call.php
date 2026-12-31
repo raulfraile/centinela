@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Centinela\Rule\Misuse;
 
+use Centinela\Taint\Arguments;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PHPStan\Analyser\Scope;
@@ -33,7 +34,7 @@ final class Call
 
     public static function from(Expr\CallLike $node, Scope $scope, ReflectionProvider $reflectionProvider): ?self
     {
-        if ($node->isFirstClassCallable()) {
+        if (null === Arguments::complete($node)) {
             return null;
         }
 
