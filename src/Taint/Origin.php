@@ -85,7 +85,10 @@ final class Origin
             return $this;
         }
 
-        return new self($this->type, $this->id, $this->kinds, array_merge($this->path, [$key]), $this->steps);
+        // $_POST['password'], or the same field of the body of a request
+        $kinds = self::SOURCE === $this->type && 0 !== ($this->kinds & Kind::INPUT) && Names::isSecret($key) ? $this->kinds | Kind::SECRET : $this->kinds;
+
+        return new self($this->type, $this->id, $kinds, array_merge($this->path, [$key]), $this->steps);
     }
 
     /**

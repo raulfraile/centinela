@@ -6,9 +6,11 @@ namespace Centinela\Collector;
 
 use Centinela\Taint\FactRecorder;
 use Centinela\Taint\Kind;
+use Centinela\Taint\Names;
 use Centinela\Taint\Origin;
 use Centinela\Taint\Pattern;
 use Centinela\Taint\Taint;
+use PhpParser\Comment\Doc;
 use PhpParser\Node;
 use PhpParser\Node\Stmt\ClassMethod;
 use PHPStan\Analyser\Scope;
@@ -51,7 +53,7 @@ final class FrameworkInput
     public function parameters(ClassMethod $method, Scope $scope): array
     {
         $placeholders = null;
-        $input = [];
+        $input = $this->declared($method->params, $method->getDocComment(), $scope);
         foreach ($method->params as $parameter) {
             if (!$parameter->var instanceof Node\Expr\Variable || !is_string($parameter->var->name)) {
                 continue;
@@ -59,14 +61,14 @@ final class FrameworkInput
             $name = $parameter->var->name;
             foreach (self::attributes($parameter->attrGroups) as $attribute => $unused) {
                 if (isset(self::VALUES[$attribute])) {
-                    $input[$name] = $this->source(self::VALUES[$attribute].' "'.$name.'"', $parameter, $scope);
+                    $input[$name] = $this->source(self::VALUES[$attribute].' "'.$name.'"', $parameter, $scope, self::kinds($name));
                 }
             }
 
             $placeholders ??= $this->placeholders($method);
             // An object in the place of a placeholder comes from the database
             if (isset($placeholders[$name]) && self::isText($parameter->type)) {
-                $input[$name] = $this->source('route parameter "'.$name.'"', $parameter, $scope)->keep($placeholders[$name]);
+                $input[$name] = $this->source('route parameter "'.$name.'"', $parameter, $scope, self::kinds($name))->keep($placeholders[$name] | Kind::NATURE);
             }
         }
 
@@ -97,7 +99,7 @@ final class FrameworkInput
                 foreach ($this->reflectionProvider->getClass($class)->getNativeReflection()->getProperties() as $property) {
                     $declaring = $this->reflectionProvider->getClass($property->getDeclaringClass()->getName());
                     if (!$property->isStatic() && !FactRecorder::isSafe($declaring->getNativeProperty($property->getName())->getNativeType())) {
-                        $input[$declaring->getName().'::$'.$property->getName()] = $this->source(self::OBJECTS[$attribute].' "'.$property->getName().'"', $parameter, $scope);
+                        $input[$declaring->getName().'::$'.$property->getName()] = $this->source(self::OBJECTS[$attribute].' "'.$property->getName().'"', $parameter, $scope, self::kinds($property->getName()));
                     }
                 }
             }
@@ -106,9 +108,48 @@ final class FrameworkInput
         return $input;
     }
 
-    private function source(string $label, Node $node, Scope $scope): Taint
+    /**
+     * Parameters with #[SensitiveParameter] or with an annotation, by name.
+     *
+     * @param array<Node\Param> $parameters
+     *
+     * @return array<string, Taint>
+     */
+    public function declared(array $parameters, ?Doc $comment, Scope $scope): array
     {
-        return Taint::from(new Origin(Origin::SOURCE, $label, Kind::INPUT, [], [[$scope->getFile(), $node->getStartLine(), $label]]));
+        $input = [];
+        foreach ($parameters as $parameter) {
+            if (!$parameter->var instanceof Node\Expr\Variable || !is_string($parameter->var->name)) {
+                continue;
+            }
+            $name = $parameter->var->name;
+            $kinds = Names::annotated(null !== $comment ? $comment->getText() : null, $name);
+            $own = $parameter->getDocComment();
+            if (null !== $own) {
+                $kinds |= Names::annotated($own->getText());
+            }
+            if (isset(self::attributes($parameter->attrGroups)['sensitiveparameter'])) {
+                $kinds |= Kind::SECRET;
+            }
+            if (0 !== $kinds) {
+                $input[$name] = $this->source('parameter "'.$name.'"', $parameter, $scope, $kinds);
+            }
+        }
+
+        return $input;
+    }
+
+    /**
+     * Input, and also a secret if its name says it.
+     */
+    private static function kinds(string $name): int
+    {
+        return Names::isSecret($name) ? Kind::INPUT | Kind::SECRET : Kind::INPUT;
+    }
+
+    private function source(string $label, Node $node, Scope $scope, int $kinds): Taint
+    {
+        return Taint::from(new Origin(Origin::SOURCE, $label, $kinds, [], [[$scope->getFile(), $node->getStartLine(), $label]]));
     }
 
     /**

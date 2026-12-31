@@ -30,11 +30,34 @@ final class Kind
     /** Escaped text is only safe between quotes */
     public const UNQUOTED_SQL = 32768;
 
+    /** Places where something secret or private must not be seen */
+    public const LOG = 65536;
+    public const EXCEPTION = 131072;
+    public const ADDRESS = 262144;
+    public const OUTPUT = 524288;
+    public const API = 1048576;
+    /** Random numbers that can be guessed */
+    public const WEAK_RANDOM = 2097152;
+    /** The time, that can also be guessed if a token is made with it */
+    public const TIME = 4194304;
+    /** Good random numbers: together with them, the others do no harm */
+    public const STRONG_RANDOM = 8388608;
+
+    public const SECRET = self::LOG | self::EXCEPTION | self::ADDRESS | self::OUTPUT;
+    public const PRIVATE = self::SECRET | self::API;
+    public const RANDOM = self::WEAK_RANDOM | self::TIME | self::STRONG_RANDOM;
+
+    /** What a value is, and not what it may contain: a number has it too, and no check removes it */
+    public const NATURE = self::PRIVATE | self::RANDOM;
+
     /** Everything that user input may carry: all but the names of archive entries and the hashes */
     public const INPUT = 8191 | self::UNQUOTED_SQL;
 
     /** For values that are not known until the functions are linked */
-    public const ANY = self::INPUT | self::ARCHIVE | self::MAC;
+    public const ANY = self::CONTENT | self::NATURE;
+
+    /** What a check of the value removes */
+    public const CONTENT = self::INPUT | self::ARCHIVE | self::MAC;
 
     private const NAMES = [
         'sql' => self::SQL | self::UNQUOTED_SQL,
@@ -53,6 +76,16 @@ final class Kind
         'template' => self::TEMPLATE,
         'archive' => self::ARCHIVE,
         'mac' => self::MAC,
+        'secret' => self::SECRET,
+        'private' => self::PRIVATE,
+        'log' => self::LOG,
+        'exception' => self::EXCEPTION,
+        'address' => self::ADDRESS,
+        'output' => self::OUTPUT,
+        'api' => self::API,
+        'weakRandom' => self::WEAK_RANDOM,
+        'time' => self::TIME,
+        'strongRandom' => self::STRONG_RANDOM,
     ];
 
     /** Identifier, description, CWE and advice */
@@ -73,6 +106,12 @@ final class Kind
         self::TEMPLATE => ['taint.template', 'template injection', 1336, 'Pass the value as a variable of a fixed template.'],
         self::ARCHIVE => ['archive', 'extraction outside of the directory', 22, 'Reject names with "..", or use only the basename().'],
         self::MAC => ['timing', 'timing attack', 208, 'Use hash_equals(), or password_verify() for passwords.'],
+        self::LOG => ['leak.log', 'leak in a log', 532, 'Log an identifier instead, or hide the value.'],
+        self::EXCEPTION => ['leak.exception', 'leak in an exception', 209, 'Exceptions end in logs and error pages: leave the value out of the message.'],
+        self::ADDRESS => ['leak.url', 'leak in an address', 598, 'Addresses are kept in logs: send the value in a header or in the body.'],
+        self::OUTPUT => ['leak.output', 'leak in the output', 200, 'Remove the debugging code.'],
+        self::API => ['leak.api', 'leak of private data to another service', 359, 'Send only what the service needs, or hide the value.'],
+        self::WEAK_RANDOM => ['weakRandom', 'predictable secret', 338, 'Use random_bytes() or random_int().'],
     ];
 
     /**

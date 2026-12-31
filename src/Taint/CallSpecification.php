@@ -27,6 +27,10 @@ final class CallSpecification
     public array $checks = [];
     /** The result is the element of the object whose key is the first argument */
     public bool $reads = false;
+    /** The first argument is the name of the value, as in getenv() */
+    public bool $names = false;
+    /** The result is a hash: the time that goes in cannot be seen, but it can be guessed */
+    public bool $hashes = false;
     /** An array is harmless as an argument, such as one that becomes JSON */
     public bool $textOnly = false;
 }

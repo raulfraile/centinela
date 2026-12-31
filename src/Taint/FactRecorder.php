@@ -37,31 +37,31 @@ final class FactRecorder
     {
         if ($node instanceof Expr\Variable) {
             if (is_string($node->name) && 'this' !== $node->name) {
-                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $facts->setSafe($node, self::safety($scope->getNativeType($node)));
             }
         } elseif ($node instanceof Expr\ArrayDimFetch) {
             $key = $node->dim;
             if (null !== $key) {
-                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $facts->setSafe($node, self::safety($scope->getNativeType($node)));
                 $this->recordConstant($key, $scope, $facts);
             }
         } elseif ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) {
             $name = $node->name;
             if ($name instanceof Node\Identifier) {
-                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $facts->setSafe($node, self::safety($scope->getNativeType($node)));
                 $this->recordProperty($node, $scope->getType($node->var), $name->name, $facts);
             }
         } elseif ($node instanceof Expr\StaticPropertyFetch) {
             $name = $node->name;
             if ($name instanceof Node\VarLikeIdentifier) {
-                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $facts->setSafe($node, self::safety($scope->getNativeType($node)));
                 $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
                 $this->recordProperty($node, $type, $name->name, $facts);
             }
         } elseif ($node instanceof Expr\ClassConstFetch || $node instanceof Expr\ConstFetch) {
             $this->recordConstant($node, $scope, $facts);
         } elseif ($node instanceof Expr\BinaryOp\Pipe) {
-            $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+            $facts->setSafe($node, self::safety($scope->getNativeType($node)));
         } elseif ($node instanceof Expr\CallLike) {
             $call = $this->call($node, $scope);
             if (null !== $call) {
@@ -78,7 +78,7 @@ final class FactRecorder
                 }
             }
             if (!$node instanceof Expr\New_ && null !== Arguments::complete($node)) {
-                $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
+                $facts->setSafe($node, self::safety($scope->getNativeType($node)));
             }
         }
     }
@@ -108,13 +108,34 @@ final class FactRecorder
             return true;
         }
 
-        return $type->isInteger()->yes()
-            || $type->isFloat()->yes()
-            || $type->isBoolean()->yes()
-            || $type->isNull()->yes()
-            || $type->isNumericString()->yes()
-            || $type->isEnum()->yes()
-            || [] !== $type->getConstantStrings();
+        return $type->isInteger()->yes() || $type->isFloat()->yes() || $type->isNumericString()->yes() || self::isFixed($type);
+    }
+
+    /**
+     * Whether the values of the type are written in the code.
+     */
+    public static function isFixed(Type $type): bool
+    {
+        if ($type instanceof UnionType) {
+            foreach ($type->getTypes() as $inner) {
+                if (!self::isFixed($inner)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return $type->isBoolean()->yes() || $type->isNull()->yes() || $type->isEnum()->yes() || [] !== $type->getConstantStrings();
+    }
+
+    private static function safety(Type $type): int
+    {
+        if (!self::isSafe($type)) {
+            return 0;
+        }
+
+        return self::isFixed($type) ? 2 : 1;
     }
 
     private function recordConstant(Expr $node, Scope $scope, Facts $facts): void
@@ -137,7 +158,8 @@ final class FactRecorder
             $isOwn = ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) && $node->var instanceof Expr\Variable && 'this' === $node->var->name;
             if ($class->hasNativeProperty($name) && ($isOwn || $class->getNativeProperty($name)->isPublic() || 0 === $this->specification->magicProperty(self::withAncestors($class)))) {
                 $property = $class->getNativeProperty($name);
-                if (!self::isSafe($property->getNativeType())) {
+                if (!self::isFixed($property->getNativeType())) {
+                    $source |= Names::annotated($property->getDocComment());
                     $facts->addProperty($node, $property->getDeclaringClass()->getName().'::$'.$name, $source);
                 }
 
@@ -171,6 +193,7 @@ final class FactRecorder
                 $call->callees[] = strtolower($function->getName());
             }
             $this->mapArguments($call, $node, $function->getVariants());
+            $call->source = Names::annotated($function->getDocComment());
         } elseif ($node instanceof Expr\New_) {
             if ($node->class instanceof Node\Name) {
                 $call = $this->methodCall($node, $scope->resolveTypeByName($node->class), '__construct', $scope);
@@ -255,6 +278,9 @@ final class FactRecorder
                 } else {
                     $this->mapArguments($call, $node, []);
                 }
+            }
+            if (null !== $method) {
+                $call->source |= Names::annotated($method->getDocComment());
             }
             if (null !== $specification) {
                 $call->specification = $specification;

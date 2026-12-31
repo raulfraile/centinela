@@ -18,12 +18,20 @@ use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 
 /**
- * Reports the user input that reaches dangerous places.
+ * Reports the user input that reaches dangerous places, the secrets that can be seen and the tokens that can be guessed.
  *
  * @implements Rule<CollectedDataNode>
  */
 final class TaintRule implements Rule
 {
+    /** Kinds that are reported */
+    private int $kinds;
+
+    public function __construct(bool $taint = true, bool $leak = true, bool $weakRandom = true)
+    {
+        $this->kinds = ($taint ? Kind::CONTENT : 0) | ($leak ? Kind::PRIVATE : 0) | ($weakRandom ? Kind::WEAK_RANDOM : 0);
+    }
+
     public function getNodeType(): string
     {
         return CollectedDataNode::class;
@@ -31,6 +39,9 @@ final class TaintRule implements Rule
 
     public function processNode(Node $node, Scope $scope): array
     {
+        if (0 === $this->kinds) {
+            return [];
+        }
         $summaries = [];
         foreach ($node->get(SummaryCollector::class) as $items) {
             foreach ($items as $data) {
@@ -53,6 +64,9 @@ final class TaintRule implements Rule
         /** @var array<string, non-empty-list<Finding>> $places */
         $places = [];
         foreach ((new Linker($summaries, $ancestors))->link() as $finding) {
+            if (0 === ($finding->kind & $this->kinds)) {
+                continue;
+            }
             $places[implode(':', $finding->place())][] = $finding;
         }
 

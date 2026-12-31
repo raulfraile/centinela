@@ -147,28 +147,28 @@ parameters:
             'Illuminate\Support\Facades\Http::get()': {0: url}
             'Illuminate\Support\Facades\Http::head()': {0: url}
             'Illuminate\Support\Facades\Http::query()': {0: url}
-            'Illuminate\Support\Facades\Http::post()': {0: url}
-            'Illuminate\Support\Facades\Http::patch()': {0: url}
-            'Illuminate\Support\Facades\Http::put()': {0: url}
-            'Illuminate\Support\Facades\Http::delete()': {0: url}
+            'Illuminate\Support\Facades\Http::post()': {0: url, 1: api}
+            'Illuminate\Support\Facades\Http::patch()': {0: url, 1: api}
+            'Illuminate\Support\Facades\Http::put()': {0: url, 1: api}
+            'Illuminate\Support\Facades\Http::delete()': {0: url, 1: api}
             'Illuminate\Support\Facades\Http::baseUrl()': {0: url}
             'Illuminate\Support\Facades\Http::send()': {1: url}
             'Illuminate\Http\Client\PendingRequest::get()': {0: url}
             'Illuminate\Http\Client\PendingRequest::head()': {0: url}
             'Illuminate\Http\Client\PendingRequest::query()': {0: url}
-            'Illuminate\Http\Client\PendingRequest::post()': {0: url}
-            'Illuminate\Http\Client\PendingRequest::patch()': {0: url}
-            'Illuminate\Http\Client\PendingRequest::put()': {0: url}
-            'Illuminate\Http\Client\PendingRequest::delete()': {0: url}
+            'Illuminate\Http\Client\PendingRequest::post()': {0: url, 1: api}
+            'Illuminate\Http\Client\PendingRequest::patch()': {0: url, 1: api}
+            'Illuminate\Http\Client\PendingRequest::put()': {0: url, 1: api}
+            'Illuminate\Http\Client\PendingRequest::delete()': {0: url, 1: api}
             'Illuminate\Http\Client\PendingRequest::baseUrl()': {0: url}
             'Illuminate\Http\Client\PendingRequest::send()': {1: url}
             'Illuminate\Http\Client\Factory::get()': {0: url}
             'Illuminate\Http\Client\Factory::head()': {0: url}
             'Illuminate\Http\Client\Factory::query()': {0: url}
-            'Illuminate\Http\Client\Factory::post()': {0: url}
-            'Illuminate\Http\Client\Factory::patch()': {0: url}
-            'Illuminate\Http\Client\Factory::put()': {0: url}
-            'Illuminate\Http\Client\Factory::delete()': {0: url}
+            'Illuminate\Http\Client\Factory::post()': {0: url, 1: api}
+            'Illuminate\Http\Client\Factory::patch()': {0: url, 1: api}
+            'Illuminate\Http\Client\Factory::put()': {0: url, 1: api}
+            'Illuminate\Http\Client\Factory::delete()': {0: url, 1: api}
             'Illuminate\Http\Client\Factory::baseUrl()': {0: url}
             'Illuminate\Http\Client\Factory::send()': {1: url}
             'Illuminate\Support\Facades\File::get()': {0: path}

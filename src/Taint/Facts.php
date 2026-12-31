@@ -17,7 +17,7 @@ final class Facts
     private array $properties = [];
     /** @var array<string, int> kinds of the properties that are a source */
     private array $sources = [];
-    /** @var array<string, bool> expressions whose type cannot carry anything dangerous */
+    /** @var array<string, int> expressions whose type cannot carry anything dangerous: 1 for a number, 2 for a fixed value */
     private array $safe = [];
     /** @var array<string, true> arrays whose keys cannot carry anything dangerous */
     private array $safeKeys = [];
@@ -76,14 +76,22 @@ final class Facts
         return $this->sources[self::key($node)] ?? 0;
     }
 
-    public function setSafe(Expr $node, bool $safe): void
+    public function setSafe(Expr $node, int $safe): void
     {
         $this->safe[self::key($node)] = $safe;
     }
 
     public function isSafe(Expr $node): bool
     {
-        return $this->safe[self::key($node)] ?? false;
+        return 0 !== ($this->safe[self::key($node)] ?? 0);
+    }
+
+    /**
+     * Whether the value is a boolean, null or a text written in the code, that cannot be secret nor random either.
+     */
+    public function isFixed(Expr $node): bool
+    {
+        return 2 === ($this->safe[self::key($node)] ?? 0);
     }
 
     public function setSafeKeys(Expr $node): void

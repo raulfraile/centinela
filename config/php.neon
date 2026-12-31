@@ -66,10 +66,10 @@ parameters:
             'printf()': {'*': html}
             'vprintf()': {'*': html}
 
-            'file_get_contents()': {0: path}
+            'file_get_contents()': {0: [path, address]}
             'file_put_contents()': {0: path}
             'file()': {0: path}
-            'fopen()': {0: path}
+            'fopen()': {0: [path, address]}
             'readfile()': {0: path}
             'copy()': {0: path, 1: path}
             'rename()': {0: path, 1: path}

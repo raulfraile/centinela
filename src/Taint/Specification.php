@@ -30,8 +30,10 @@ final class Specification
      * @param array<string, array<int, string|list<string>>>       $validators
      * @param array<string, array<int, string|list<string>>>       $checks
      * @param list<string> $textOnly
+     * @param list<string> $names
+     * @param list<string> $hashes
      */
-    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators, array $checks, array $textOnly = [])
+    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators, array $checks, array $textOnly = [], array $names = [], array $hashes = [])
     {
         foreach ($sources as $name => $kinds) {
             $kinds = 'input' === $kinds ? Kind::INPUT : Kind::fromNames($kinds);
@@ -45,7 +47,9 @@ final class Specification
         }
         foreach ($sinks as $name => $arguments) {
             foreach ($arguments as $position => $kinds) {
-                $this->call($name)->sinks[$position] = self::kinds($kinds);
+                $kinds = self::kinds($kinds);
+                // What goes in the address of a request is also seen
+                $this->call($name)->sinks[$position] = 0 !== ($kinds & Kind::URL) ? $kinds | Kind::ADDRESS : $kinds;
             }
         }
         foreach ($sanitizers as $name => $kinds) {
@@ -72,6 +76,12 @@ final class Specification
         }
         foreach ($textOnly as $name) {
             $this->call($name)->textOnly = true;
+        }
+        foreach ($names as $name) {
+            $this->call($name)->names = true;
+        }
+        foreach ($hashes as $name) {
+            $this->call($name)->hashes = true;
         }
     }
 

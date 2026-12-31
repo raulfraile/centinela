@@ -54,6 +54,7 @@ final class Interpreter
     private Facts $facts;
     private Summary $summary;
     private string $file;
+    private string $name;
 
     /** @var array<int, string> names of the parameters by reference */
     private array $references = [];
@@ -64,11 +65,12 @@ final class Interpreter
     /** @var array<string, Expr\Closure|Expr\ArrowFunction> */
     private array $closures = [];
 
-    public function __construct(Specification $specification, Facts $facts, string $function, string $file)
+    public function __construct(Specification $specification, Facts $facts, string $function, string $file, ?string $name = null)
     {
         $this->specification = $specification;
         $this->facts = $facts;
         $this->file = $file;
+        $this->name = $name ?? $function;
         $this->summary = new Summary($function, $file);
     }
 
@@ -117,6 +119,11 @@ final class Interpreter
         $this->summary->addProperty($property, $taint);
     }
 
+    public function addSink(string $label, int $line, int $kinds, Taint $taint): void
+    {
+        $this->summary->addSink($line.$label, $label, $line, $kinds, $taint);
+    }
+
     /**
      * @param array<Stmt> $statements
      */
@@ -140,6 +147,10 @@ final class Interpreter
             }
         } elseif ($node instanceof Stmt\Return_) {
             $taint = null !== $node->expr ? $this->evaluate($node->expr, $state) : Taint::none();
+            if (null !== $node->expr && [] === $this->closureResults && Names::isUnpredictable($this->summary->function)) {
+                $this->sink($node->expr, 'the result of '.$this->name.'()', Kind::WEAK_RANDOM, $taint);
+                $taint = $taint->remove(Kind::WEAK_RANDOM);
+            }
             if ([] !== $this->closureResults) {
                 $last = count($this->closureResults) - 1;
                 $this->closureResults[$last] = $this->closureResults[$last]->union($taint);
@@ -352,7 +363,20 @@ final class Interpreter
     {
         $taint = $this->expression($node, $state);
 
-        return $this->facts->isSafe($node) ? Taint::none() : $taint;
+        return $this->trim($node, $taint);
+    }
+
+    /**
+     * Without what does not fit in the type of an expression.
+     */
+    private function trim(Expr $node, Taint $taint): Taint
+    {
+        if ($taint->isEmpty() || !$this->facts->isSafe($node)) {
+            return $taint;
+        }
+
+        // A letter of a known text is also chosen at random: $letters[rand(0, 25)]
+        return $taint->keep($this->facts->isFixed($node) ? Kind::RANDOM : Kind::NATURE);
     }
 
     private function expression(Expr $node, State $state): Taint
@@ -368,7 +392,7 @@ final class Interpreter
                 }
             }
 
-            return $this->withPrefix($taint, $this->prefix($node));
+            return $this->withPrefix(self::mixed($taint), $this->prefix($node));
         }
         if ($node instanceof Scalar || $node instanceof Expr\ConstFetch) {
             return Taint::none();
@@ -428,7 +452,7 @@ final class Interpreter
         if ($node instanceof Expr\Cast) {
             $taint = $this->evaluate($node->expr, $state);
 
-            return $node instanceof Expr\Cast\String_ || $node instanceof Expr\Cast\Array_ || $node instanceof Expr\Cast\Object_ ? $taint : Taint::none();
+            return $node instanceof Expr\Cast\String_ || $node instanceof Expr\Cast\Array_ || $node instanceof Expr\Cast\Object_ ? $taint : ($node instanceof Expr\Cast\Bool_ ? Taint::none() : $taint->flat()->keep(Kind::NATURE));
         }
         if ($node instanceof Expr\ErrorSuppress || $node instanceof Expr\Clone_) {
             return $this->evaluate($node->expr, $state);
@@ -494,6 +518,20 @@ final class Interpreter
         return Taint::none();
     }
 
+    /**
+     * Something made with several values cannot be guessed if one of them cannot.
+     */
+    private static function mixed(Taint $taint): Taint
+    {
+        foreach ($taint->origins() as $origin) {
+            if (Origin::SOURCE === $origin->type && 0 !== ($origin->kinds & Kind::STRONG_RANDOM)) {
+                return $taint->remove(Kind::WEAK_RANDOM | Kind::TIME);
+            }
+        }
+
+        return $taint;
+    }
+
     private function superglobal(string $name, Expr $node): Taint
     {
         $kinds = $this->specification->variable($name);
@@ -512,11 +550,14 @@ final class Interpreter
         if (null === $node->dim) {
             return $subject;
         }
-        $this->evaluate($node->dim, $state);
+        $index = $this->evaluate($node->dim, $state)->flat()->keep(Kind::RANDOM);
         $key = $this->constant($node->dim);
+        if (null !== $key && $node->var instanceof Expr\Variable && ('_ENV' === $node->var->name || ('_SERVER' === $node->var->name && 0 !== strpos($key, 'HTTP_'))) && Names::isSecret($key)) {
+            return $this->source('$'.$node->var->name."['".$key."']", Kind::SECRET, $node);
+        }
         $taint = $subject->read($key);
         if ($taint->isEmpty()) {
-            return $taint;
+            return $index; // $letters[rand(0, 25)]
         }
 
         return $taint->map(static function (Origin $origin) use ($key): Taint {
@@ -529,7 +570,7 @@ final class Interpreter
             }
 
             return $origin->isHarmless() ? Taint::none() : Taint::from($origin);
-        });
+        })->union($index);
     }
 
     /**
@@ -571,11 +612,11 @@ final class Interpreter
         } else {
             $taint = $this->evaluate($node->expr, $state);
             if ($node instanceof Expr\AssignOp\Concat) {
-                $taint = $before->flat()->changed()->union($taint->flat()->changed());
+                $taint = self::mixed($before->flat()->changed()->union($taint->flat()->changed()));
             } elseif ($node instanceof Expr\AssignOp\Plus) {
                 $taint = $before->union($taint);
             } else {
-                $taint = Taint::none();
+                $taint = self::mixed($before->flat()->union($taint->flat())->keep(Kind::NATURE));
             }
         }
         $this->assign($node->var, $taint, $state);
@@ -611,7 +652,7 @@ final class Interpreter
 
         $right = $this->evaluate($node->right, $state);
         if ($node instanceof Expr\BinaryOp\Concat) {
-            return $this->withPrefix($left->flat()->changed()->union($this->afterText($right->flat()->changed(), $this->text($node->left))), $this->prefix($node));
+            return $this->withPrefix(self::mixed($left->flat()->changed()->union($this->afterText($right->flat()->changed(), $this->text($node->left)))), $this->prefix($node));
         }
 
         if ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || $node instanceof Expr\BinaryOp\Equal || $node instanceof Expr\BinaryOp\NotEqual) {
@@ -623,7 +664,12 @@ final class Interpreter
         }
 
         // The union of two arrays, unless one of them is a number
-        return $node instanceof Expr\BinaryOp\Plus && !$this->isNumber($node->left) && !$this->isNumber($node->right) ? $left->union($right) : Taint::none();
+        if ($node instanceof Expr\BinaryOp\Plus && !$this->isNumber($node->left) && !$this->isNumber($node->right)) {
+            return $left->union($right);
+        }
+        $isArithmetic = $node instanceof Expr\BinaryOp\Plus || $node instanceof Expr\BinaryOp\Minus || $node instanceof Expr\BinaryOp\Mul || $node instanceof Expr\BinaryOp\Div || $node instanceof Expr\BinaryOp\Mod || $node instanceof Expr\BinaryOp\BitwiseXor;
+
+        return $isArithmetic ? self::mixed($left->flat()->union($right->flat())->keep(Kind::NATURE)->changed()) : Taint::none();
     }
 
     private function pipe(Expr\BinaryOp\Pipe $node, Taint $value, State $state): Taint
@@ -642,7 +688,7 @@ final class Interpreter
             $result = Taint::none();
         }
 
-        return $this->facts->isSafe($node) ? Taint::none() : $result;
+        return $this->trim($node, $result);
     }
 
     /**
@@ -676,6 +722,7 @@ final class Interpreter
             }
             $this->evaluate($item->key, $state);
             $key = $this->constant($item->key);
+            $this->unpredictable($item->value, $key, 'the key "'.$key.'"', $value);
             if (null !== $key && ctype_digit($key)) {
                 $next = (int) $key + 1;
             }
@@ -829,6 +876,13 @@ final class Interpreter
             $result = $this->analysedCall($node, $fact, $taints, $nodes, $state);
         }
 
+        if (0 !== $fact->source) {
+            $result = $result->union($this->source($fact->label, $fact->source, $node));
+        }
+        if (($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall || $node instanceof Expr\StaticCall) && $node->name instanceof Node\Identifier && isset($nodes[0]) && 1 === preg_match('/^(?:set|with|change|update)[A-Z]/', $node->name->name)) {
+            $this->unpredictable($nodes[0], $node->name->name, $fact->label, $taints[0]);
+        }
+
         $result = $this->higherOrder($fact->label, $arguments, $taints, $result, $state);
         if (!$isCall) {
             return Taint::none();
@@ -878,7 +932,11 @@ final class Interpreter
      */
     private function knownCall(Expr\CallLike $node, CallFact $fact, CallSpecification $specification, array $taints, array $nodes, Taint $object, State $state): Taint
     {
+        $isReturned = ('print_r()' === $fact->label || 'var_export()' === $fact->label) && isset($nodes[1]);
         foreach ($specification->sinks as $position => $kinds) {
+            if ($isReturned) {
+                break;
+            }
             foreach ('*' === $position ? array_keys($taints) : [$position] as $argument) {
                 $taint = 'this' === $argument ? $object : $taints[$argument] ?? Taint::none();
                 if ($taint->isEmpty() || ($specification->textOnly && isset($nodes[$argument]) && $this->facts->isArray($nodes[$argument]))) {
@@ -900,6 +958,16 @@ final class Interpreter
         if (0 !== $specification->source) {
             $result = $this->source($fact->label, $specification->source, $node);
         }
+        foreach ([0, 1] as $position) {
+            // $request->get('password'), getenv('API_KEY')
+            $key = isset($nodes[$position]) ? $this->constant($nodes[$position]) : null;
+            if (null !== $key && ($specification->names || 0 !== ($specification->source & Kind::INPUT)) && Names::isSecret($key)) {
+                $result = $result->union($this->source($fact->label.' "'.$key.'"', Kind::SECRET, $node));
+            }
+        }
+        if (false !== strpos($fact->label, 'ookie') && isset($nodes[0], $nodes[1])) {
+            $this->unpredictable($nodes[1], $this->constant($nodes[0]), $fact->label, $taints[1] ?? Taint::none());
+        }
         if ($specification->reads) {
             $key = isset($nodes[0]) ? $this->constant($nodes[0]) : null;
             $result = $result->union($object->read($key))->union($taints[1] ?? Taint::none());
@@ -910,6 +978,12 @@ final class Interpreter
         $passes = null !== $specification->sanitizes && [] === $specification->passes ? [0] : $specification->passes;
         foreach ($this->passed($fact, $passes, $taints, $nodes) as $position) {
             $result = $result->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
+        }
+        if ('sprintf()' === $fact->label || 'substr()' === $fact->label || 'mb_substr()' === $fact->label) {
+            // sprintf('%06d', rand()), substr($letters, rand(0, 25), 1)
+            foreach ($taints as $position => $taint) {
+                $result = $result->union($taint->flat()->keep('sprintf()' === $fact->label ? Kind::NATURE : (0 === $position ? 0 : Kind::RANDOM)));
+            }
         }
         if ('array_keys()' === $fact->label) {
             $result = $result->read(Origin::KEYS);
@@ -923,6 +997,12 @@ final class Interpreter
                 $result = $result->changed();
             }
         }
+        if ($specification->hashes) {
+            $result = $result->map(static function (Origin $origin): Taint {
+                return Taint::from(0 !== ($origin->kinds & Kind::TIME) ? $origin->withKinds(($origin->kinds & ~Kind::TIME) | Kind::WEAK_RANDOM) : $origin);
+            });
+        }
+        $result = self::mixed($result);
         $filter = $this->filterPosition($fact->label, $specification);
         if (null !== $filter && isset($nodes[$filter])) {
             $result = $result->remove(self::FILTERS[$this->constant($nodes[$filter]) ?? ''] ?? 0);
@@ -961,7 +1041,7 @@ final class Interpreter
             if ('preg_match()' === $fact->label && isset($nodes[0])) {
                 $all = $value;
                 foreach (Pattern::groups($this->constant($nodes[0]) ?? '') as $group => $kinds) {
-                    $value = $value->write((string) $group, $all->changed()->remove(Kind::ANY & ~$kinds));
+                    $value = $value->write((string) $group, $all->changed()->remove(Kind::CONTENT & ~$kinds));
                 }
             }
             $this->assign($nodes[$target], $value, $state);
@@ -1103,6 +1183,7 @@ final class Interpreter
             if (null !== $target->dim) {
                 $name = $this->evaluate($target->dim, $state);
                 $key = $this->constant($target->dim);
+                $this->unpredictable($target, $key, 'the key "'.$key.'"', $taint);
                 if (null === $key) {
                     $taint = $taint->flat()->union($name->flat());
                 }
@@ -1114,6 +1195,9 @@ final class Interpreter
                 $state->values[$name] = $taint;
             }
             $property = $this->facts->property($target);
+            if ($target->name instanceof Node\Identifier) {
+                $this->unpredictable($target, $target->name->name, '$'.$target->name->name, $taint);
+            }
             if ($record && null !== $property) {
                 $this->summary->addProperty($property, $taint);
             }
@@ -1174,9 +1258,9 @@ final class Interpreter
         } elseif ($node instanceof Expr\Isset_) {
             if ($truth) {
                 foreach ($node->vars as $variable) {
-                    // isset(Kind::ANYOWED[$name])
+                    // isset($allowed[$name])
                     if ($variable instanceof Expr\ArrayDimFetch && null !== $variable->dim && self::isTrusted($this->quiet($variable->var, $state))) {
-                        $this->clean($variable->dim, Kind::ANY, $state);
+                        $this->clean($variable->dim, Kind::CONTENT, $state);
                     }
                 }
             }
@@ -1239,7 +1323,7 @@ final class Interpreter
             $text = $this->constant($other);
             $exact = $node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || (null !== $text && !is_numeric($text));
             if ($truth && $exact) {
-                $this->clean($value, Kind::ANY & ~$this->sharedKinds($value, $other, $state), $state);
+                $this->clean($value, Kind::CONTENT & ~$this->sharedKinds($value, $other, $state), $state);
             }
         }
     }
@@ -1253,15 +1337,15 @@ final class Interpreter
 
         if ($truth) {
             if (self::isFunction($node, ['ctype_alnum', 'ctype_alpha', 'ctype_digit', 'ctype_xdigit', 'is_numeric', 'is_int'])) {
-                $this->clean($arguments[0]->value, Kind::ANY, $state);
+                $this->clean($arguments[0]->value, Kind::CONTENT, $state);
             } elseif (isset($arguments[1]) && self::isFunction($node, ['in_array', 'array_key_exists', 'key_exists'])) {
                 if (self::isTrusted($this->quiet($arguments[1]->value, $state))) {
-                    $this->clean($arguments[0]->value, Kind::ANY, $state);
+                    $this->clean($arguments[0]->value, Kind::CONTENT, $state);
                 }
             } elseif (isset($arguments[1]) && self::isFunction($node, ['preg_match'])) {
                 $pattern = $this->constant($arguments[0]->value);
                 if (null !== $pattern && self::isStrictPattern($pattern)) {
-                    $this->clean($arguments[1]->value, Kind::ANY, $state);
+                    $this->clean($arguments[1]->value, Kind::CONTENT, $state);
                 }
             } elseif (self::isFunction($node, ['str_starts_with'])) {
                 $this->assumePrefix($node, $state);
@@ -1320,7 +1404,7 @@ final class Interpreter
     private static function isTrusted(Taint $taint): bool
     {
         foreach ($taint->origins() as $origin) {
-            if (Origin::SOURCE === $origin->type) {
+            if (Origin::SOURCE === $origin->type && 0 !== ($origin->kinds & Kind::CONTENT)) {
                 return false;
             }
         }
@@ -1398,6 +1482,16 @@ final class Interpreter
     {
         if (0 !== $kinds) {
             $this->summary->addSink($node->getStartFilePos().$label, $label, $node->getStartLine(), $kinds, $taint);
+        }
+    }
+
+    /**
+     * Where a value has a name that says that nobody should guess it.
+     */
+    private function unpredictable(Expr $node, ?string $name, string $label, Taint $taint): void
+    {
+        if (null !== $name && Names::isUnpredictable($name)) {
+            $this->sink($node, $label, Kind::WEAK_RANDOM, $taint);
         }
     }
 

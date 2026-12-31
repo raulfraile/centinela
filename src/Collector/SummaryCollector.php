@@ -9,6 +9,7 @@ use Centinela\Taint\FactRecorder;
 use Centinela\Taint\Facts;
 use Centinela\Taint\Interpreter;
 use Centinela\Taint\Kind;
+use Centinela\Taint\Names;
 use Centinela\Taint\Origin;
 use Centinela\Taint\Specification;
 use Centinela\Taint\Summary;
@@ -43,8 +44,8 @@ final class SummaryCollector implements Collector
     private array $facts = [];
     /** @var array<string, Node\Stmt\ClassMethod> by class and name */
     private array $methods = [];
-    /** @var array<string, array<Node\Param>> by function */
-    private array $parameters = [];
+    /** @var array<string, Node\Stmt\Function_> by name */
+    private array $functions = [];
     /** @var array<Node\Stmt>|null code outside of functions that is not summarized yet */
     private ?array $statements = null;
 
@@ -65,7 +66,7 @@ final class SummaryCollector implements Collector
     {
         if ($node instanceof FileNode) {
             $this->facts = [];
-            $this->parameters = [];
+            $this->functions = [];
             $this->methods = [];
             /** @var array<Node\Stmt> $statements */
             $statements = $node->getNodes();
@@ -87,7 +88,7 @@ final class SummaryCollector implements Collector
         }
 
         if ($node instanceof InFunctionNode) {
-            $this->parameters[$node->getFunctionReflection()->getName()] = $node->getOriginalNode()->params;
+            $this->functions[$node->getFunctionReflection()->getName()] = $node->getOriginalNode();
 
             return null;
         }
@@ -104,22 +105,28 @@ final class SummaryCollector implements Collector
             if (null === $class || null === $method) {
                 return null;
             }
-            $interpreter = $this->interpreter(strtolower($class->getName().'::'.$method->name->name), $scope);
+            $interpreter = $this->interpreter($class->getName().'::'.$method->name->name, $scope);
             foreach ($this->input->properties($method, $scope) as $property => $taint) {
                 $interpreter->addProperty($property, $taint);
             }
 
+            $input = $this->input->parameters($method, $scope);
             foreach (array_values($method->params) as $position => $parameter) {
                 if (0 === $parameter->flags || !$parameter->var instanceof Node\Expr\Variable || !is_string($parameter->var->name)) {
                     continue;
                 }
                 $property = $parameter->var->name;
-                if ($class->hasNativeProperty($property) && !FactRecorder::isSafe($class->getNativeProperty($property)->getNativeType())) {
-                    $interpreter->addProperty($class->getName().'::$'.$property, Taint::from(new Origin(Origin::PARAMETER, (string) $position, Kind::ANY)));
+                if ($class->hasNativeProperty($property) && !FactRecorder::isFixed($class->getNativeProperty($property)->getNativeType())) {
+                    $kinds = FactRecorder::isSafe($class->getNativeProperty($property)->getNativeType()) ? Kind::NATURE : Kind::ANY;
+                    $taint = Taint::from(new Origin(Origin::PARAMETER, (string) $position, $kinds));
+                    if (Names::isUnpredictable($property)) {
+                        $interpreter->addSink('$'.$property, $parameter->getStartLine(), Kind::WEAK_RANDOM, $taint);
+                    }
+                    $interpreter->addProperty($class->getName().'::$'.$property, isset($input[$property]) ? $taint->union($input[$property]->keep($kinds)) : $taint);
                 }
             }
 
-            return $this->data($interpreter->run($node->getStatements(), $method->params, $this->input->parameters($method, $scope)));
+            return $this->data($interpreter->run($node->getStatements(), $method->params, $input));
         }
 
         if ($node instanceof FunctionReturnStatementsNode) {
@@ -127,9 +134,13 @@ final class SummaryCollector implements Collector
             if (null === $function) {
                 return null;
             }
-            $interpreter = $this->interpreter(strtolower($function), $scope);
+            $interpreter = $this->interpreter($function, $scope);
+            $original = $this->functions[$function] ?? null;
+            if (null === $original) {
+                return $this->data($interpreter->run($node->getStatements()));
+            }
 
-            return $this->data($interpreter->run($node->getStatements(), $this->parameters[$function] ?? []));
+            return $this->data($interpreter->run($node->getStatements(), $original->params, $this->input->declared($original->params, $original->getDocComment(), $scope)));
         }
 
         if (null !== $this->statements && null === $scope->getFunction() && !$scope->isInAnonymousFunction() && !$scope->isInClass() && self::mayEnd($node)) {
@@ -154,7 +165,10 @@ final class SummaryCollector implements Collector
 
     private function interpreter(string $function, Scope $scope): Interpreter
     {
-        return new Interpreter($this->specification, $this->facts($scope), $function, self::file($scope));
+        // The code of a file keeps its name, that is a path
+        $id = 0 === strpos($function, Summary::FILE) ? $function : strtolower($function);
+
+        return new Interpreter($this->specification, $this->facts($scope), $id, self::file($scope), substr((string) strrchr(':'.str_replace('\\', ':', $function), ':'), 1));
     }
 
     /**

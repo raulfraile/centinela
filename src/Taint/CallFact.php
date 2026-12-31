@@ -20,6 +20,8 @@ final class CallFact
     public ?int $variadic = null;
     /** @var array<int, true> parameters by reference */
     public array $references = [];
+    /** Kinds that the result carries, as its annotations say */
+    public int $source = 0;
     /** The call ends the program or always throws */
     public bool $never = false;
     /** The project has Laravel, so a function may be one of its helpers */

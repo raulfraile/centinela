@@ -300,3 +300,18 @@ namespace Symfony\Component\Security\Http {
         }
     }
 }
+
+namespace Psr\Log {
+    interface LoggerInterface
+    {
+        public function info($message, array $context = []);
+        public function log($level, $message, array $context = []);
+    }
+}
+
+namespace Symfony\Component\Security\Core\User {
+    interface PasswordAuthenticatedUserInterface
+    {
+        public function getPassword(): ?string;
+    }
+}

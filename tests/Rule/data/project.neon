@@ -7,6 +7,7 @@ parameters:
             'Centinela\Examples\Project\Mailer::send()': {1: html}
         sanitizers:
             'Centinela\Examples\Project\clean()': html
+            'Centinela\Examples\Leaks\mask()': [secret, private]
         validators:
             'Centinela\Examples\Project\Hosts::assertAllowed()': {0: url}
         checks:

@@ -3,6 +3,7 @@ includes:
     - config/symfony.neon
     - config/doctrine.neon
     - config/laravel.neon
+    - config/secrets.neon
     - config/rules.neon
 
 parametersSchema:
@@ -14,10 +15,14 @@ parametersSchema:
         writes: arrayOf(arrayOf(listOf(anyOf(int(), string()))), string())
         reads: listOf(string())
         textOnly: listOf(string())
+        names: listOf(string())
+        hashes: listOf(string())
         validators: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
         checks: arrayOf(arrayOf(anyOf(string(), listOf(string()))), string())
         rules: structure([
             taint: bool()
+            leak: bool()
+            weakRandom: bool()
             tlsVerification: bool()
             cipher: bool()
             unserialize: bool()
@@ -41,6 +46,8 @@ services:
             textOnly: %centinela.textOnly%
             validators: %centinela.validators%
             checks: %centinela.checks%
+            names: %centinela.names%
+            hashes: %centinela.hashes%
     - Centinela\Taint\FactRecorder
     - Centinela\Collector\FrameworkInput
     - Centinela\Collector\LaravelRoutes

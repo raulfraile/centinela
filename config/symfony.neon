@@ -35,7 +35,7 @@ parameters:
             'Symfony\Component\HttpFoundation\BinaryFileResponse::__construct()': {0: path}
             'Symfony\Component\HttpFoundation\File\File::move()': {0: path} # the name loses its directories
             'Symfony\Component\Process\Process::fromShellCommandline()': {0: shell}
-            'Symfony\Contracts\HttpClient\HttpClientInterface::request()': {1: url}
+            'Symfony\Contracts\HttpClient\HttpClientInterface::request()': {1: url, 2: api}
             'Symfony\Component\Filesystem\Filesystem::copy()': {0: path, 1: path}
             'Symfony\Component\Filesystem\Filesystem::mkdir()': {0: path}
             'Symfony\Component\Filesystem\Filesystem::touch()': {0: path}

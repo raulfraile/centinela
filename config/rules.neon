@@ -1,7 +1,9 @@
 parameters:
     centinela:
         rules:
-            taint: true
+            taint: true # injections
+            leak: true
+            weakRandom: true
             tlsVerification: true
             cipher: true
             unserialize: true
@@ -11,14 +13,6 @@ parameters:
             csrfDisabled: true
 
 conditionalTags:
-    Centinela\Collector\SummaryCollector:
-        phpstan.collector: %centinela.rules.taint%
-    Centinela\Collector\ClassCollector:
-        phpstan.collector: %centinela.rules.taint%
-    Centinela\Parser\EndOfFileVisitor:
-        phpstan.parser.richParserNodeVisitor: %centinela.rules.taint%
-    Centinela\Rule\TaintRule:
-        phpstan.rules.rule: %centinela.rules.taint%
     Centinela\Rule\Misuse\TlsVerificationRule:
         phpstan.rules.rule: %centinela.rules.tlsVerification%
     Centinela\Rule\Misuse\CipherRule:
@@ -37,10 +31,22 @@ conditionalTags:
         phpstan.rules.rule: %centinela.rules.csrfDisabled%
 
 services:
-    - Centinela\Collector\SummaryCollector
-    - Centinela\Collector\ClassCollector
-    - Centinela\Parser\EndOfFileVisitor
-    - Centinela\Rule\TaintRule
+    -
+        class: Centinela\Collector\SummaryCollector
+        tags: [phpstan.collector]
+    -
+        class: Centinela\Collector\ClassCollector
+        tags: [phpstan.collector]
+    -
+        class: Centinela\Parser\EndOfFileVisitor
+        tags: [phpstan.parser.richParserNodeVisitor]
+    -
+        class: Centinela\Rule\TaintRule
+        arguments:
+            taint: %centinela.rules.taint%
+            leak: %centinela.rules.leak%
+            weakRandom: %centinela.rules.weakRandom%
+        tags: [phpstan.rules.rule]
     - Centinela\Rule\Misuse\TlsVerificationRule
     - Centinela\Rule\Misuse\CipherRule
     - Centinela\Rule\Misuse\UnserializeRule
