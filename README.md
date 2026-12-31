@@ -4,8 +4,8 @@
 
 <h1 align="center">Centinela</h1>
 
-A [PHPStan](https://phpstan.org) extension that finds security problems in PHP and Symfony code. It follows the input of
-the users from one function to another, until it reaches a dangerous place such as an SQL query.
+A [PHPStan](https://phpstan.org) extension that finds security problems in PHP, Symfony and Laravel code. It follows the
+input of the users from one function to another, until it reaches a dangerous place such as an SQL query.
 
 ```php
 final class UserController
@@ -63,7 +63,7 @@ Input that reaches a dangerous place:
 
 | Identifier | Problem |
 |---|---|
-| `centinela.taint.sql` | SQL injection, with PDO, mysqli, SQLite3, PostgreSQL and Doctrine |
+| `centinela.taint.sql` | SQL injection, with PDO, mysqli, SQLite3, PostgreSQL, Doctrine and Laravel |
 | `centinela.taint.html` | Cross-site scripting, in `echo` or in a `Response` |
 | `centinela.taint.shell` | Command injection |
 | `centinela.taint.path` | Path traversal |
@@ -87,6 +87,22 @@ Functions that are used in an unsafe way, with or without input:
 | `centinela.passwordHash` | Passwords with `md5()`, `sha1()` or `hash()` |
 | `centinela.cookie` | Cookies without `Secure`, `HttpOnly` or `SameSite` |
 | `centinela.csrfDisabled` | Symfony forms without protection against CSRF |
+
+## Laravel
+
+It knows the requests, the query builder, Eloquent, the HTTP client, processes, files, responses and Blade. The
+parameters of the routes are input too, if the routes are analysed. Most projects only have `app` in their paths, so add
+them:
+
+```neon
+parameters:
+    paths:
+        - app
+        - routes
+```
+
+A requirement such as `->whereNumber('id')` or `->where('name', '[a-z]+')` makes the parameter safe. It works without
+[Larastan](https://github.com/larastan/larastan), but with it PHPStan knows more types, and Centinela finds more.
 
 ## How it avoids false alarms
 
@@ -116,10 +132,13 @@ $this->connection->executeQuery($sql); // @phpstan-ignore centinela.taint.sql (t
 - Input that goes through functions of other packages that are not in the [configuration](config).
 - Files that share variables with `include`.
 - Routes of Symfony that are not in `#[Route]` attributes.
+- In Laravel, the parameters of the routes that are added to `$router` in a loop or with a computed action, and Blade files.
+- In Laravel without Larastan, queries that start in a model and are kept in a variable: `$query = User::where(...)`.
 - What depends on the meaning of the code, such as missing permissions.
 
 And it may give false alarms with:
 
+- Requirements of the routes of Laravel for a whole group, or in `Route::pattern()`. They are not read.
 - Properties. They are followed by class, and not by object: if one `User` has input in its name, all of them do.
 - Checks in other functions, such as `$this->assertAllowed($url)`. Declare them as
   [validators or checks](doc/configuration.md#validators).

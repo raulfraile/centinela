@@ -793,6 +793,10 @@ final class Interpreter
 
             return $isCall && ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) ? $this->closure($closure, $values, $state) : Taint::none();
         }
+        $route = $this->facts->route($node);
+        if (null !== $route) {
+            $this->route($node, $route, $state);
+        }
         if (null === $fact) {
             return Taint::none();
         }
@@ -831,6 +835,35 @@ final class Interpreter
         }
 
         return $result;
+    }
+
+    /**
+     * Runs the action of a route with the parts of the URL as arguments.
+     */
+    private function route(Expr\CallLike $node, RouteFact $route, State $state): void
+    {
+        foreach ($route->methods as $index => [$callee, $label, $parameters]) {
+            $id = $node->getStartFilePos().'-'.$node->getEndFilePos().'-route'.$index;
+            $this->summary->addCall($id, [$callee], $label, $node->getStartLine(), $this->routeInput($route, $parameters, $node));
+        }
+        if (null !== $route->closure) {
+            $this->closure($route->closure, $this->routeInput($route, $route->parameters, $node), $state);
+        }
+    }
+
+    /**
+     * @param array<int, string> $parameters
+     *
+     * @return array<int, Taint>
+     */
+    private function routeInput(RouteFact $route, array $parameters, Expr $node): array
+    {
+        $taints = [];
+        foreach ($parameters as $position => $name) {
+            $taints[$position] = $this->source('route parameter "'.$name.'"', $route->kinds($name), $node);
+        }
+
+        return $taints;
     }
 
     /**

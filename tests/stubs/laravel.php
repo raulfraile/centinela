@@ -110,6 +110,14 @@ namespace Illuminate\Support\Facades {
      */
     class DB extends Facade {}
     /**
+     * @method static \Illuminate\Routing\Route get(string $uri, array|string|callable|null $action = null)
+     * @method static \Illuminate\Routing\Route match(array|string $methods, string $uri, array|string|callable|null $action = null)
+     * @method static mixed resource(string $name, string $controller)
+     * @method static \Illuminate\Routing\RouteRegistrar middleware(string $middleware)
+     * @method static \Illuminate\Routing\RouteRegistrar controller(string $controller)
+     */
+    class Route extends Facade {}
+    /**
      * @method static mixed input(string|null $key = null, mixed $default = null)
      */
     class Request extends Facade {}
@@ -157,6 +165,7 @@ namespace Illuminate\Database\Query {
 }
 
 namespace Illuminate\Database\Eloquent {
+    class Builder implements \Illuminate\Contracts\Database\Query\Builder {}
     abstract class Model
     {
         public static function __callStatic($method, $parameters)
@@ -167,6 +176,34 @@ namespace Illuminate\Database\Eloquent {
 }
 
 namespace Illuminate\Routing {
+    /**
+     * @method \Illuminate\Routing\Route get(string $uri, array|string|callable|null $action = null)
+     */
+    class RouteRegistrar
+    {
+        public function group($callback)
+        {
+            return $this;
+        }
+    }
+    class Route
+    {
+        /** @return $this */
+        public function name($name)
+        {
+            return $this;
+        }
+        /** @return $this */
+        public function where($name, $expression = null)
+        {
+            return $this;
+        }
+        /** @return $this */
+        public function whereNumber($parameters)
+        {
+            return $this;
+        }
+    }
     class Redirector
     {
         public function away($path)

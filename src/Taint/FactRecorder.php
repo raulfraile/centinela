@@ -11,6 +11,7 @@ use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ParametersAcceptor;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\NeverType;
+use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\UnionType;
@@ -20,6 +21,9 @@ use PHPStan\Type\UnionType;
  */
 final class FactRecorder
 {
+    private const MODEL = 'Illuminate\Database\Eloquent\Model';
+    private const MODEL_QUERY = 'Illuminate\Database\Eloquent\Builder';
+
     private ReflectionProvider $reflectionProvider;
     private Specification $specification;
 
@@ -175,6 +179,9 @@ final class FactRecorder
                 return null;
             }
             $call = $this->methodCall($node, $scope->getType($node->var), $node->name->name, $scope);
+            if (null === $call && $this->specification->hasMethod($node->name->name) && $this->isModelQuery($node->var, $scope)) {
+                $call = $this->methodCall($node, new ObjectType(self::MODEL_QUERY), $node->name->name, $scope);
+            }
         } elseif ($node instanceof Expr\StaticCall) {
             if (!$node->name instanceof Node\Identifier) {
                 return null;
@@ -188,6 +195,32 @@ final class FactRecorder
         }
 
         return $call;
+    }
+
+    /**
+     * Whether an expression is a query that starts from a model of Laravel, as in User::where(...)->orderBy(...). Without
+     * Larastan, PHPStan does not know the type of these calls, that go through __callStatic().
+     */
+    private function isModelQuery(Expr $node, Scope $scope): bool
+    {
+        while ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall || $node instanceof Expr\StaticCall) {
+            if ($node instanceof Expr\StaticCall) {
+                $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
+            } else {
+                $type = $scope->getType($node->var);
+            }
+            foreach (TypeCombinator::removeNull($type)->getObjectClassReflections() as $class) {
+                if ($class->is(self::MODEL)) {
+                    return $node->name instanceof Node\Identifier && !$class->hasNativeMethod($node->name->name);
+                }
+            }
+            if ($node instanceof Expr\StaticCall) {
+                return false;
+            }
+            $node = $node->var;
+        }
+
+        return false;
     }
 
     private function methodCall(Expr\CallLike $node, Type $type, string $name, Scope $scope): ?CallFact

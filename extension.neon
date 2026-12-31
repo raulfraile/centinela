@@ -43,3 +43,4 @@ services:
             checks: %centinela.checks%
     - Centinela\Taint\FactRecorder
     - Centinela\Collector\FrameworkInput
+    - Centinela\Collector\LaravelRoutes

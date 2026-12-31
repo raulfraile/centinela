@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- First support of Laravel: requests, database, HTTP client, processes, files, responses and Blade
+- First support of Laravel: routes, requests, database, Eloquent, HTTP client, processes, files, responses and Blade
 - New option `textOnly`, for functions where an array is harmless
 - Fewer false alarms: the name in `File::move()` of Symfony, that loses its directories
 

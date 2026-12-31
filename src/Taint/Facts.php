@@ -25,6 +25,10 @@ final class Facts
     private array $arrays = [];
     /** @var array<string, string> */
     private array $constants = [];
+    /** @var array<string, RouteFact> */
+    private array $routes = [];
+    /** @var array<string, array<string, int>> kinds that fit in the placeholders of the routes with requirements */
+    private array $requirements = [];
 
     public function addCall(Expr $node, CallFact $call): void
     {
@@ -34,6 +38,26 @@ final class Facts
     public function call(Expr $node): ?CallFact
     {
         return $this->calls[self::key($node)] ?? null;
+    }
+
+    public function addRoute(Expr $node, RouteFact $route): void
+    {
+        $this->routes[self::key($node)] = $route;
+    }
+
+    public function addRequirement(Expr $route, string $placeholder, int $kinds): void
+    {
+        $this->requirements[self::key($route)][$placeholder] = $kinds;
+    }
+
+    public function route(Expr $node): ?RouteFact
+    {
+        $route = $this->routes[self::key($node)] ?? null;
+        if (null !== $route) {
+            $route->placeholders = array_replace($route->placeholders, $this->requirements[self::key($node)] ?? []);
+        }
+
+        return $route;
     }
 
     public function addProperty(Expr $node, string $property, int $source): void

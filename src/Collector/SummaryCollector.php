@@ -37,6 +37,7 @@ final class SummaryCollector implements Collector
     private FactRecorder $recorder;
     private Specification $specification;
     private FrameworkInput $input;
+    private LaravelRoutes $routes;
 
     /** @var array<string, Facts> by file, as traits are analysed within the file of their class */
     private array $facts = [];
@@ -47,11 +48,12 @@ final class SummaryCollector implements Collector
     /** @var array<Node\Stmt>|null code outside of functions that is not summarized yet */
     private ?array $statements = null;
 
-    public function __construct(FactRecorder $recorder, Specification $specification, FrameworkInput $input)
+    public function __construct(FactRecorder $recorder, Specification $specification, FrameworkInput $input, LaravelRoutes $routes)
     {
         $this->recorder = $recorder;
         $this->specification = $specification;
         $this->input = $input;
+        $this->routes = $routes;
     }
 
     public function getNodeType(): string
@@ -68,12 +70,14 @@ final class SummaryCollector implements Collector
             /** @var array<Node\Stmt> $statements */
             $statements = $node->getNodes();
             $this->statements = $statements;
+            $this->routes->startFile($statements);
 
             return null;
         }
 
         if ($node instanceof Node\Expr) {
             $this->recorder->record($node, $scope, $this->facts($scope));
+            $this->routes->record($node, $scope, $this->facts($scope));
         }
 
         if ($node instanceof Node\Stmt\Foreach_) {
