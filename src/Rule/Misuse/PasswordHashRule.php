@@ -40,6 +40,11 @@ final class PasswordHashRule implements Rule
             return [];
         }
 
+        // To notice that the password has changed, as Symfony recommends
+        if ('__serialize' === $scope->getFunctionName()) {
+            return [];
+        }
+
         [$position, $name] = self::FUNCTIONS[$call->function];
         $argument = $call->argument($position, $name);
         if (null === $argument || !self::isPassword($argument)) {

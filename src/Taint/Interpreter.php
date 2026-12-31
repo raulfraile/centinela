@@ -348,9 +348,12 @@ final class Interpreter
     {
         if ($node instanceof Scalar\InterpolatedString) {
             $taint = Taint::none();
+            $before = '';
             foreach ($node->parts as $part) {
                 if ($part instanceof Expr) {
-                    $taint = $taint->union($this->evaluate($part, $state)->flat());
+                    $taint = $taint->union($this->afterText($this->evaluate($part, $state)->flat(), $before));
+                } else {
+                    $before .= $part->value;
                 }
             }
 
@@ -559,7 +562,7 @@ final class Interpreter
         } else {
             $taint = $this->evaluate($node->expr, $state);
             if ($node instanceof Expr\AssignOp\Concat) {
-                $taint = $before->flat()->union($this->withPrefix($taint->flat(), $this->prefix($node->var)));
+                $taint = $before->flat()->union($taint->flat());
             } elseif ($node instanceof Expr\AssignOp\Plus) {
                 $taint = $before->union($taint);
             } else {
@@ -596,7 +599,7 @@ final class Interpreter
 
         $right = $this->evaluate($node->right, $state);
         if ($node instanceof Expr\BinaryOp\Concat) {
-            return $this->withPrefix($left->flat()->union($right->flat()), $this->prefix($node));
+            return $this->withPrefix($left->flat()->union($this->afterText($right->flat(), $this->text($node->left))), $this->prefix($node));
         }
 
         if ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || $node instanceof Expr\BinaryOp\Equal || $node instanceof Expr\BinaryOp\NotEqual) {
@@ -821,10 +824,14 @@ final class Interpreter
             $result = $result->union($object->read($key))->union($taints[1] ?? Taint::none());
         }
         if (null !== $specification->sanitizes) {
-            $result = $result->union(($taints[0] ?? Taint::none())->remove($specification->sanitizes));
+            $taints[0] ??= Taint::none();
         }
-        foreach ($this->passed($fact, $specification->passes, $taints, $nodes) as $position) {
+        $passes = null !== $specification->sanitizes && [] === $specification->passes ? [0] : $specification->passes;
+        foreach ($this->passed($fact, $passes, $taints, $nodes) as $position) {
             $result = $result->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
+        }
+        if (null !== $specification->sanitizes) {
+            $result = $result->remove($specification->sanitizes);
         }
         if (!isset(self::KEEP_KEYS[$fact->label]) && !$specification->reads) {
             $result = $result->flat();
@@ -1043,11 +1050,15 @@ final class Interpreter
             if ($truth) {
                 $this->assume($node->left, true, $state);
                 $this->assume($node->right, true, $state);
+            } else {
+                $this->assumeAny($node->left, $node->right, false, $state);
             }
         } elseif ($node instanceof Expr\BinaryOp\BooleanOr || $node instanceof Expr\BinaryOp\LogicalOr) {
             if (!$truth) {
                 $this->assume($node->left, false, $state);
                 $this->assume($node->right, false, $state);
+            } else {
+                $this->assumeAny($node->left, $node->right, true, $state);
             }
         } elseif ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\Equal) {
             $this->assumeEqual($node, $truth, $state);
@@ -1067,6 +1078,18 @@ final class Interpreter
         }
     }
 
+    /**
+     * Only what both sides say is certain.
+     */
+    private function assumeAny(Expr $left, Expr $right, bool $truth, State $state): void
+    {
+        $other = clone $state;
+        $this->assume($left, $truth, $state);
+        $this->assume($left, !$truth, $other);
+        $this->assume($right, $truth, $other);
+        $state->join($other);
+    }
+
     private function assumeEqual(Expr\BinaryOp $node, bool $truth, State $state): void
     {
         foreach ([[$node->left, $node->right], [$node->right, $node->left]] as [$value, $other]) {
@@ -1084,7 +1107,9 @@ final class Interpreter
 
                 return;
             }
-            if ($truth && ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical) && $this->quiet($other, $state)->isEmpty()) {
+            $text = $this->constant($other);
+            $exact = $node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || (null !== $text && !is_numeric($text));
+            if ($truth && $exact && $this->quiet($other, $state)->isEmpty()) {
                 $this->clean($value, self::ALL, $state);
             }
         }
@@ -1168,6 +1193,10 @@ final class Interpreter
         if ($node instanceof Expr\Assign) {
             $node = $node->var;
         }
+        // in_array(strtolower($name), [...]) also checks $name
+        while ($node instanceof Expr\FuncCall && !$node->isFirstClassCallable() && isset($node->getArgs()[0]) && self::isFunction($node, ['strtolower', 'strtoupper', 'mb_strtolower', 'mb_strtoupper'])) {
+            $node = $node->getArgs()[0]->value;
+        }
         if ($node instanceof Expr\Variable || $node instanceof Expr\ArrayDimFetch || $node instanceof Expr\PropertyFetch || $node instanceof Expr\StaticPropertyFetch) {
             $this->assign($node, $this->quiet($node, $state)->remove($kinds), $state, false);
         }
@@ -1247,6 +1276,34 @@ final class Interpreter
         }
 
         return $taint;
+    }
+
+    /**
+     * Escaped values are safe if there is an open quote before them.
+     */
+    private function afterText(Taint $taint, string $text): Taint
+    {
+        return 1 === substr_count($text, "'") % 2 || 1 === substr_count($text, '"') % 2 ? $taint->remove(Kind::UNQUOTED_SQL) : $taint;
+    }
+
+    /**
+     * The known text of an expression, without its variables.
+     */
+    private function text(Expr $node): string
+    {
+        if ($node instanceof Expr\BinaryOp\Concat) {
+            return $this->text($node->left).$this->text($node->right);
+        }
+        if ($node instanceof Scalar\InterpolatedString) {
+            $text = '';
+            foreach ($node->parts as $part) {
+                $text .= $part instanceof Node\InterpolatedStringPart ? $part->value : '';
+            }
+
+            return $text;
+        }
+
+        return $this->constant($node) ?? '';
     }
 
     /**

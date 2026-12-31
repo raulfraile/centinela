@@ -167,3 +167,33 @@ function timing(string $given, string $x): bool
 
     return sign($x) == $given; // error: timing
 }
+
+function escaped(\mysqli $db): void
+{
+    $id = $db->real_escape_string($_GET['id']);
+    $db->query("SELECT * FROM t WHERE id = '$id'");
+    $db->query("SELECT * FROM t WHERE id LIKE '%$id%' AND x = 1");
+    $db->query('SELECT * FROM t WHERE id = "'.$id.'"');
+    $db->query("SELECT * FROM t WHERE id = $id"); // error: sql
+    $db->query("SELECT * FROM t WHERE a = 'x' AND id = ".$id); // error: sql
+    $id = mysqli_real_escape_string($db, $_GET['id']);
+    $db->query("SELECT * FROM t WHERE id = '$id'");
+    $db->query("SELECT * FROM t WHERE id = $id"); // error: sql
+}
+
+function extensions(): void
+{
+    $extension = $_GET['extension'];
+    if (in_array(strtolower($extension), ['jpg', 'png'], true)) {
+        unlink('/data/x.'.$extension);
+    }
+    if (strtolower($extension) == 'jpg' || strtolower($extension) == 'png') {
+        unlink('/data/x.'.$extension);
+    }
+    if ($extension == 'jpg' || $_GET['force']) {
+        unlink('/data/x.'.$extension); // error: path
+    }
+    if (!(strtolower($extension) === 'jpg') && $_GET['force']) {
+        unlink('/data/x.'.$extension); // error: path
+    }
+}

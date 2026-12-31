@@ -27,12 +27,15 @@ final class Kind
     public const ARCHIVE = 8192;
     /** The result of a keyed hash, that has to be compared in constant time */
     public const MAC = 16384;
+    /** Escaped text is only safe between quotes */
+    public const UNQUOTED_SQL = 32768;
 
     /** Everything that user input may carry: all but the names of archive entries and the hashes */
-    public const INPUT = 8191;
+    public const INPUT = 8191 | self::UNQUOTED_SQL;
 
     private const NAMES = [
-        'sql' => self::SQL,
+        'sql' => self::SQL | self::UNQUOTED_SQL,
+        'sqlBetweenQuotes' => self::SQL,
         'html' => self::HTML,
         'shell' => self::SHELL,
         'path' => self::PATH,
@@ -52,6 +55,7 @@ final class Kind
     /** Identifier, description, CWE and advice */
     private const DETAILS = [
         self::SQL => ['taint.sql', 'SQL injection', 89, 'Use a prepared statement and pass the value as a parameter.'],
+        self::UNQUOTED_SQL => ['taint.sql', 'SQL injection', 89, 'The value is escaped, but it is not between quotes. Use a prepared statement.'],
         self::HTML => ['taint.html', 'cross-site scripting', 79, 'Escape the value with htmlspecialchars().'],
         self::SHELL => ['taint.shell', 'command injection', 78, 'Pass the arguments as an array, or escape each one with escapeshellarg().'],
         self::PATH => ['taint.path', 'path traversal', 22, 'Compare the value with a list of allowed names, or use only its basename().'],
@@ -93,7 +97,11 @@ final class Kind
      */
     public static function split(int $kinds): array
     {
-        return array_values(array_filter(self::NAMES, static fn(int $kind): bool => 0 !== ($kinds & $kind)));
+        if (0 !== ($kinds & self::SQL)) {
+            $kinds &= ~self::UNQUOTED_SQL;
+        }
+
+        return array_values(array_filter(array_keys(self::DETAILS), static fn(int $kind): bool => 0 !== ($kinds & $kind)));
     }
 
     public static function identifier(int $kind): string

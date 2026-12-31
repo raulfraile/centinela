@@ -17,4 +17,9 @@ final class User
         hash('sha256', $salt);
         password_hash($plainPassword, PASSWORD_DEFAULT);
     }
+
+    public function __serialize(): array
+    {
+        return ['password' => hash('crc32c', $this->password)];
+    }
 }

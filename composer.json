@@ -39,10 +39,7 @@
     "autoload-dev": {
         "psr-4": {
             "Centinela\\Tests\\": "tests/"
-        },
-        "classmap": [
-            "tests/stubs"
-        ]
+        }
     },
     "scripts": {
         "test": "phpunit",

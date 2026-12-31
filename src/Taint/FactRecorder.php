@@ -12,6 +12,7 @@ use PHPStan\Reflection\ParametersAcceptor;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\NeverType;
 use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\UnionType;
 
 /**
@@ -109,7 +110,7 @@ final class FactRecorder
 
     private function recordProperty(Expr $node, Type $type, string $name, Facts $facts): void
     {
-        foreach ($type->getObjectClassReflections() as $class) {
+        foreach (TypeCombinator::removeNull($type)->getObjectClassReflections() as $class) {
             $source = $this->specification->property(self::withAncestors($class), $name);
             if ($class->hasNativeProperty($name)) {
                 $property = $class->getNativeProperty($name);
@@ -172,7 +173,7 @@ final class FactRecorder
     private function methodCall(Expr\CallLike $node, Type $type, string $name, Scope $scope): ?CallFact
     {
         $call = null;
-        foreach ($type->getObjectClassReflections() as $class) {
+        foreach (TypeCombinator::removeNull($type)->getObjectClassReflections() as $class) {
             $specification = null;
             if ($this->specification->hasMethod($name)) {
                 // A class with its own constructor does not use the one of its parent

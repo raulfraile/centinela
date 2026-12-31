@@ -118,8 +118,7 @@ parameters:
             'DOMXPath::evaluate()': {0: xpath}
             'SimpleXMLElement::xpath()': {0: xpath}
 
-        # Functions that make their first argument safe, and for what. What they do with other arguments is not followed, so
-        # that the result of mysqli_real_escape_string() is safe.
+        # Functions that make their first argument safe, and for what. If it is another argument, it is in "passes".
         sanitizers:
             'htmlspecialchars()': html
             'htmlentities()': html
@@ -132,9 +131,13 @@ parameters:
             'urlencode()': [html, shell, path, include, url, redirect, xpath, ldap, archive]
             'rawurlencode()': [html, shell, path, include, url, redirect, xpath, ldap, archive]
             'PDO::quote()': sql
-            'mysqli::real_escape_string()': sql
-            'mysqli::escape_string()': sql
-            'SQLite3::escapeString()': sql
+            # Escaped values are only safe between quotes
+            'mysqli_real_escape_string()': sqlBetweenQuotes
+            'mysqli::real_escape_string()': sqlBetweenQuotes
+            'mysqli::escape_string()': sqlBetweenQuotes
+            'SQLite3::escapeString()': sqlBetweenQuotes
+            'pg_escape_string()': sqlBetweenQuotes
+            'addslashes()': sqlBetweenQuotes
             'base64_encode()': all # the result has no special characters
             'bin2hex()': all
 
@@ -238,7 +241,7 @@ parameters:
             'array_pad()': ['*']
             'iterator_to_array()': [0]
             'filter_var()': [0]
-            'addslashes()': [0]
+            'mysqli_real_escape_string()': [1]
 
         # Arguments by reference, and the arguments that they take their value from
         writes:

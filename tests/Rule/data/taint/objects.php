@@ -97,3 +97,36 @@ final class PrinterB
         $this->output('x');
     }
 }
+
+final class Post
+{
+    private ?Author $author = null;
+
+    public function getAuthor(): ?Author
+    {
+        return $this->author;
+    }
+}
+
+final class Author
+{
+    private ?string $name = null;
+
+    public function getName(): ?string
+    {
+        return $this->name;
+    }
+
+    public function setName(string $name): self
+    {
+        $this->name = $name;
+
+        return $this;
+    }
+}
+
+function nullable(Post $post, Author $author): void
+{
+    $author->setName($_GET['name']);
+    echo $post->getAuthor()->getName(); // error: html
+}
