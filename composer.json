@@ -1,6 +1,6 @@
 {
     "name": "raulfraile/centinela",
-    "description": "PHPStan extension that finds security problems in PHP and Symfony code, with taint analysis",
+    "description": "PHPStan extension that finds security problems in PHP, Symfony and Laravel code, with taint analysis",
     "keywords": [
         "phpstan",
         "phpstan-extension",
@@ -11,6 +11,7 @@
         "sql injection",
         "xss",
         "symfony",
+        "laravel",
         "dev"
     ],
     "homepage": "https://github.com/raulfraile/centinela",

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - First support of Laravel: routes, requests, database, Eloquent, HTTP client, processes, files, responses and Blade
+- The checks in `abort_if()`, `abort_unless()`, `throw_if()` and `throw_unless()` of Laravel count
 - New option `textOnly`, for functions where an array is harmless
 - Fewer false alarms: the name in `File::move()` of Symfony, that loses its directories
 

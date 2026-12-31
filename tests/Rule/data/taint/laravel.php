@@ -73,6 +73,25 @@ final class UserController
         Blade::render('{{ $name }}', ['name' => $request->name]);
     }
 
+    public function guards(Request $request): void
+    {
+        $order = $request->input('order');
+        abort_unless($order, 404);
+        DB::select('SELECT * FROM users ORDER BY '.$order); // error: sql
+        abort_unless(in_array($order, ['name', 'id'], true), 404);
+        DB::select('SELECT * FROM users ORDER BY '.$order);
+
+        $table = $request->input('table');
+        abort_if(!in_array($table, ['a', 'b'], true), 404);
+        DB::select('SELECT * FROM '.$table);
+
+        $column = $request->input('column');
+        abort_if(in_array($column, ['a', 'b'], true), 404);
+        DB::select('SELECT * FROM users ORDER BY '.$column); // error: sql
+        throw_unless(1 === preg_match('/^[a-z]+$/D', $column), \RuntimeException::class);
+        DB::select('SELECT * FROM users ORDER BY '.$column);
+    }
+
     public function others(Request $request): void
     {
         redirect($request->next); // error: redirect

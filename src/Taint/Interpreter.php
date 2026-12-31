@@ -44,6 +44,9 @@ final class Interpreter
         'uasort()' => 1, 'preg_replace_callback()' => 1, 'call_user_func()' => 0, 'call_user_func_array()' => 0,
     ];
 
+    /** Functions of Laravel that only return if their condition has this value */
+    private const GUARDS = ['abort_if()' => false, 'abort_unless()' => true, 'throw_if()' => false, 'throw_unless()' => true];
+
     /** Keys of $_FILES that PHP writes */
     private const SAFE_FILE_KEYS = ['tmp_name' => true, 'size' => true, 'error' => true];
 
@@ -832,6 +835,9 @@ final class Interpreter
         }
         if ($fact->never) {
             $state->dead = true;
+        }
+        if (isset(self::GUARDS[$fact->label], $nodes[0])) {
+            $this->assume($nodes[0], self::GUARDS[$fact->label], $state);
         }
 
         return $result;

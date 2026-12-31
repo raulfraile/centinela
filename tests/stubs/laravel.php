@@ -235,6 +235,9 @@ namespace {
     {
         return null;
     }
+    function abort_if($boolean, $code) {}
+    function abort_unless($boolean, $code) {}
+    function throw_unless($condition, $exception) {}
     function e($value)
     {
         return '';
