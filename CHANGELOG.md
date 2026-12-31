@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- First support of Laravel: requests, database, HTTP client, processes, files, responses and Blade
+- New option `textOnly`, for functions where an array is harmless
+- Fewer false alarms: the name in `File::move()` of Symfony, that loses its directories
+
 ## 0.1.1 - 2026-12-31
 
 - Fixed: the analysis stopped with an error in code with the partial calls of PHP 8.6, such as `trim(?)`

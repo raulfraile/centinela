@@ -33,7 +33,7 @@ parameters:
             'Symfony\Component\Security\Http\HttpUtils::createRedirectResponse()': {1: redirect}
             'Symfony\Bundle\FrameworkBundle\Controller\AbstractController::file()': {0: path}
             'Symfony\Component\HttpFoundation\BinaryFileResponse::__construct()': {0: path}
-            'Symfony\Component\HttpFoundation\File\File::move()': {0: path, 1: path}
+            'Symfony\Component\HttpFoundation\File\File::move()': {0: path} # the name loses its directories
             'Symfony\Component\Process\Process::fromShellCommandline()': {0: shell}
             'Symfony\Contracts\HttpClient\HttpClientInterface::request()': {1: url}
             'Symfony\Component\Filesystem\Filesystem::copy()': {0: path, 1: path}
