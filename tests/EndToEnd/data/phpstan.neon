@@ -1,0 +1,13 @@
+includes:
+    - ../../../extension.neon
+
+parameters:
+    level: 0
+    paths:
+        - src
+    tmpDir: %env.CENTINELA_TMP%
+    # As many processes as possible, so that the files are really analysed apart
+    parallel:
+        jobSize: 1
+        maximumNumberOfProcesses: 4
+        minimumNumberOfJobsPerProcess: 1

@@ -78,7 +78,7 @@ final class Linker
             }
         }
 
-        $queue = array_fill_keys(array_keys($this->summaries), true);
+        $queue = $this->order();
         $visits = [];
         while ([] !== $queue) {
             $id = (string) array_key_first($queue);
@@ -100,6 +100,56 @@ final class Linker
     }
 
     /**
+     * All the functions, with the ones that are called before their callers, so that most are computed once.
+     *
+     * @return array<string, true>
+     */
+    private function order(): array
+    {
+        $order = [];
+        $open = [];
+        foreach (array_keys($this->summaries) as $first) {
+            $stack = [(string) $first];
+            while ([] !== $stack) {
+                $id = $stack[count($stack) - 1];
+                if (isset($order[$id]) || isset($open[$id])) {
+                    array_pop($stack);
+                    $order[$id] = true;
+                    continue;
+                }
+                $open[$id] = true;
+                foreach ($this->summaries[$id]->calls as $call) {
+                    foreach ($this->targets($call['callees']) as $target) {
+                        if (!isset($open[$target])) {
+                            $stack[] = $target;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $order;
+    }
+
+    /**
+     * Whether the arguments of some call are the results of others.
+     */
+    private static function isNested(Summary $summary): bool
+    {
+        foreach ($summary->calls as $call) {
+            foreach ($call['arguments'] as $taint) {
+                foreach ($taint->origins() as $origin) {
+                    if (Origin::CALL === $origin->type) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Computes a function again. Returns whether something changed for its callers.
      */
     private function compute(string $id): bool
@@ -107,12 +157,14 @@ final class Linker
         $summary = $this->summaries[$id];
         $before = $this->signature($id);
 
-        for ($round = 0; $round < self::MAX_ROUNDS; ++$round) {
+        $rounds = self::isNested($summary) ? self::MAX_ROUNDS : 1;
+        for ($round = 0; $round < $rounds; ++$round) {
             $changed = false;
             foreach ($summary->calls as $call => $data) {
-                $arguments = $this->arguments($id, $data['arguments']);
+                $arguments = null;
                 foreach ($this->targets($data['callees']) as $target) {
                     foreach ($this->results[$target] ?? [] as $slot => $result) {
+                        $arguments ??= $this->arguments($id, $data['arguments']);
                         $taint = $this->substitute($result, $arguments, [[$summary->file, $data['line'], $data['label']]]);
                         $name = $call.':'.$slot;
                         $known = $this->calls[$id][$name] ?? Taint::none();
@@ -151,9 +203,13 @@ final class Linker
             if ([] === $data['arguments']) {
                 continue;
             }
-            $arguments = $this->arguments($id, $data['arguments']);
+            $arguments = null;
             $step = [[$summary->file, $data['line'], $data['label']]];
             foreach ($this->targets($data['callees']) as $target) {
+                if ([] === ($this->reaches[$target] ?? []) && [] === ($this->writes[$target] ?? [])) {
+                    continue;
+                }
+                $arguments ??= $this->arguments($id, $data['arguments']);
                 foreach ($this->reaches[$target] ?? [] as $reach) {
                     $this->reach($id, $reach['file'], $reach['line'], $reach['label'], $this->substitute(Taint::from($reach['origin']), $arguments, $step));
                 }

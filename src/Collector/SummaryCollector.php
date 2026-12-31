@@ -18,6 +18,7 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
 use PHPStan\Node\FileNode;
 use PHPStan\Node\FunctionReturnStatementsNode;
+use PHPStan\Node\InClassMethodNode;
 use PHPStan\Node\InFunctionNode;
 use PHPStan\Node\MethodReturnStatementsNode;
 use PHPStan\Node\UnreachableStatementNode;
@@ -39,6 +40,8 @@ final class SummaryCollector implements Collector
 
     /** @var array<string, Facts> by file, as traits are analysed within the file of their class */
     private array $facts = [];
+    /** @var array<string, Node\Stmt\ClassMethod> by class and name */
+    private array $methods = [];
     /** @var array<string, array<Node\Param>> by function */
     private array $parameters = [];
     /** @var array<Node\Stmt>|null code outside of functions that is not summarized yet */
@@ -61,6 +64,7 @@ final class SummaryCollector implements Collector
         if ($node instanceof FileNode) {
             $this->facts = [];
             $this->parameters = [];
+            $this->methods = [];
             /** @var array<Node\Stmt> $statements */
             $statements = $node->getNodes();
             $this->statements = $statements;
@@ -84,13 +88,19 @@ final class SummaryCollector implements Collector
             return null;
         }
 
+        if ($node instanceof InClassMethodNode) {
+            $this->methods[$node->getClassReflection()->getName().'::'.$node->getMethodReflection()->getName()] = $node->getOriginalNode();
+
+            return null;
+        }
+
         if ($node instanceof MethodReturnStatementsNode) {
             $class = $scope->getClassReflection();
-            if (null === $class) {
+            $method = null !== $class ? $this->methods[$class->getName().'::'.$scope->getFunctionName()] ?? null : null;
+            if (null === $class || null === $method) {
                 return null;
             }
-            $method = $node->getClassMethod();
-            $interpreter = $this->interpreter(strtolower($class->getName().'::'.$node->getMethodName()), $scope);
+            $interpreter = $this->interpreter(strtolower($class->getName().'::'.$method->name->name), $scope);
             foreach ($this->input->properties($method, $scope) as $property => $taint) {
                 $interpreter->addProperty($property, $taint);
             }
