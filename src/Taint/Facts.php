@@ -19,6 +19,8 @@ final class Facts
     private array $sources = [];
     /** @var array<string, bool> expressions whose type cannot carry anything dangerous */
     private array $safe = [];
+    /** @var array<string, true> arrays whose keys cannot carry anything dangerous */
+    private array $safeKeys = [];
     /** @var array<string, string> */
     private array $constants = [];
 
@@ -56,6 +58,16 @@ final class Facts
     public function isSafe(Expr $node): bool
     {
         return $this->safe[self::key($node)] ?? false;
+    }
+
+    public function setSafeKeys(Expr $node): void
+    {
+        $this->safeKeys[self::key($node)] = true;
+    }
+
+    public function hasSafeKeys(Expr $node): bool
+    {
+        return isset($this->safeKeys[self::key($node)]);
     }
 
     public function setConstant(Expr $node, string $value): void

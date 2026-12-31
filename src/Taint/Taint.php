@@ -124,6 +124,7 @@ final class Taint
         if (null === $key) {
             return $this->flat();
         }
+        // The keys of the known elements are written in the code
         if (isset($this->elements[$key])) {
             return $this->elements[$key];
         }

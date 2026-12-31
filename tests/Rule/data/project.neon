@@ -1,0 +1,11 @@
+# What a project may add
+parameters:
+    centinela:
+        sources:
+            'Centinela\Examples\Project\Queue::pop()': input
+        sinks:
+            'Centinela\Examples\Project\Mailer::send()': {1: html}
+        sanitizers:
+            'Centinela\Examples\Project\clean()': html
+        validators:
+            'Centinela\Examples\Project\Hosts::assertAllowed()': {0: url}

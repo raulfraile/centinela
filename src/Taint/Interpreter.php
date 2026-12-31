@@ -196,12 +196,7 @@ final class Interpreter
     private function foreachStatement(Stmt\Foreach_ $node, State $state): void
     {
         $subject = $this->evaluate($node->expr, $state);
-        $keys = Taint::none();
-        foreach ($subject->origins() as $origin) {
-            if (Origin::SOURCE === $origin->type) {
-                $keys = $keys->union(Taint::from($origin));
-            }
-        }
+        $keys = $this->facts->hasSafeKeys($node->expr) ? Taint::none() : $subject->read(Origin::KEYS);
 
         $this->loop($state, [], $node->stmts, [], null, function (State $body) use ($node, $subject, $keys): void {
             $this->assign($node->valueVar, $subject->read(null), $body);
@@ -803,7 +798,7 @@ final class Interpreter
                     continue;
                 }
                 $allowed = $kinds;
-                if (0 !== ($kinds & Kind::HTML) && ($state->plain || $this->hasPlainContentType($nodes))) {
+                if (0 !== ($kinds & Kind::HTML) && ($state->plain || $this->hasSafeHeaders($nodes))) {
                     $allowed &= ~Kind::HTML;
                 }
                 $this->sink($nodes[$argument] ?? $node, $fact->label, $allowed, $taint);
@@ -829,6 +824,9 @@ final class Interpreter
         foreach ($this->passed($fact, $passes, $taints, $nodes) as $position) {
             $result = $result->union('this' === $position ? $object : $taints[$position] ?? Taint::none());
         }
+        if ('array_keys()' === $fact->label) {
+            $result = $result->read(Origin::KEYS);
+        }
         if (null !== $specification->sanitizes) {
             $result = $result->remove($specification->sanitizes);
         }
@@ -851,6 +849,12 @@ final class Interpreter
                 if (null !== $name) {
                     $result = $result->write($name, $state->values[$name] ?? Taint::none());
                 }
+            }
+        }
+
+        foreach ($specification->validates as $position => $kinds) {
+            if (isset($nodes[$position])) {
+                $this->clean($nodes[$position], $kinds, $state);
             }
         }
 
@@ -999,8 +1003,11 @@ final class Interpreter
         } elseif ($target instanceof Expr\ArrayDimFetch) {
             $key = null;
             if (null !== $target->dim) {
-                $this->evaluate($target->dim, $state);
+                $name = $this->evaluate($target->dim, $state);
                 $key = $this->constant($target->dim);
+                if (null === $key) {
+                    $taint = $taint->flat()->union($name->flat());
+                }
             }
             $this->assign($target->var, $this->current($target->var, $state)->write($key, $taint), $state, $record);
         } elseif ($target instanceof Expr\PropertyFetch || $target instanceof Expr\NullsafePropertyFetch || $target instanceof Expr\StaticPropertyFetch) {
@@ -1284,19 +1291,24 @@ final class Interpreter
     }
 
     /**
+     * Whether an array of headers says that the response is not HTML, or that it cannot run scripts.
+     *
      * @param array<int, Expr> $nodes
      */
-    private function hasPlainContentType(array $nodes): bool
+    private function hasSafeHeaders(array $nodes): bool
     {
         foreach ($nodes as $node) {
             if (!$node instanceof Expr\Array_) {
                 continue;
             }
             foreach ($node->items as $item) {
-                if (null !== $item->key && 'content-type' === strtolower((string) $this->constant($item->key))) {
-                    $type = $this->prefix($item->value);
-
-                    return '' !== $type && 0 === preg_match('~html|svg|xml~i', $type);
+                $name = null !== $item->key ? strtolower((string) $this->constant($item->key)) : '';
+                $value = $this->prefix($item->value);
+                if ('content-type' === $name && '' !== $value && 0 === preg_match('~html|svg|xml~i', $value)) {
+                    return true;
+                }
+                if ('content-security-policy' === $name && 1 === preg_match('~(?:^|;)\s*sandbox\s*(?:;|$)~i', $value)) {
+                    return true;
                 }
             }
         }

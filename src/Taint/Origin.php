@@ -20,6 +20,9 @@ final class Origin
     /** A property. The id is Class::$name */
     public const PROPERTY = 'o';
 
+    /** Read the keys of an array, and not its values */
+    public const KEYS = '(keys)';
+
     private const MAX_PATH = 2;
     private const MAX_STEPS = 8;
 
@@ -84,7 +87,7 @@ final class Origin
     {
         $description = $this->id;
         foreach ($this->path as $key) {
-            $description .= "['".$key."']";
+            $description .= self::KEYS === $key ? '' : "['".$key."']";
         }
 
         return $description;

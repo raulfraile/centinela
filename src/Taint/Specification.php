@@ -27,8 +27,9 @@ final class Specification
      * @param array<string, list<array-key>>                              $passes
      * @param array<string, array<int, list<array-key>>>                  $writes
      * @param list<string>                                                $reads
+     * @param array<string, array<int, string|list<string>>>       $validators
      */
-    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads)
+    public function __construct(array $sources, array $sinks, array $sanitizers, array $passes, array $writes, array $reads, array $validators)
     {
         foreach ($sources as $name => $kinds) {
             $kinds = 'input' === $kinds ? Kind::INPUT : Kind::fromNames($kinds);
@@ -42,25 +43,22 @@ final class Specification
         }
         foreach ($sinks as $name => $arguments) {
             foreach ($arguments as $position => $kinds) {
-                $kinds = Kind::fromNames($kinds);
-                if (0 !== ($kinds & Kind::PATH)) {
-                    $kinds |= Kind::ARCHIVE;
-                }
-                $this->call($name)->sinks[$position] = $kinds;
+                $this->call($name)->sinks[$position] = self::kinds($kinds);
             }
         }
         foreach ($sanitizers as $name => $kinds) {
-            $kinds = Kind::fromNames($kinds);
-            if (0 !== ($kinds & Kind::PATH)) {
-                $kinds |= Kind::ARCHIVE;
-            }
-            $this->call($name)->sanitizes = $kinds;
+            $this->call($name)->sanitizes = self::kinds($kinds);
         }
         foreach ($passes as $name => $positions) {
             $this->call($name)->passes = $positions;
         }
         foreach ($writes as $name => $arguments) {
             $this->call($name)->writes = $arguments;
+        }
+        foreach ($validators as $name => $arguments) {
+            foreach ($arguments as $position => $kinds) {
+                $this->call($name)->validates[$position] = self::kinds($kinds);
+            }
         }
         foreach ($reads as $name) {
             $this->call($name)->reads = true;
@@ -111,6 +109,18 @@ final class Specification
         }
 
         return null;
+    }
+
+    /**
+     * What is dangerous in a path is also dangerous in the names of archive entries.
+     *
+     * @param string|list<string> $names
+     */
+    private static function kinds($names): int
+    {
+        $kinds = Kind::fromNames($names);
+
+        return 0 !== ($kinds & Kind::PATH) ? $kinds | Kind::ARCHIVE : $kinds;
     }
 
     private function call(string $name): CallSpecification

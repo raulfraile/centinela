@@ -60,6 +60,10 @@ final class Controller
             return new Response($name, 200, ['Content-Type' => 'text/csv']);
         }
 
+        if ($request->getMethod() === 'C') {
+            return new Response($name, 200, ['Content-Type' => $name, 'Content-Security-Policy' => "default-src 'none'; sandbox"]);
+        }
+
         return new Response('Hello '.$name); // error: html
     }
 

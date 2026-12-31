@@ -73,6 +73,16 @@ final class FactRecorder
     }
 
     /**
+     * The keys of a list are numbers. Here the PHPDoc is trusted, as almost nobody checks the keys.
+     */
+    public function recordLoop(Node\Stmt\Foreach_ $node, Scope $scope, Facts $facts): void
+    {
+        if (null !== $node->keyVar && self::isSafe($scope->getType($node->expr)->getIterableKeyType())) {
+            $facts->setSafeKeys($node->expr);
+        }
+    }
+
+    /**
      * Whether no value of the type can carry an injection: numbers, booleans, and strings known beforehand.
      */
     public static function isSafe(Type $type): bool

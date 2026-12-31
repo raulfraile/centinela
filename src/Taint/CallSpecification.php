@@ -21,6 +21,8 @@ final class CallSpecification
     public array $passes = [];
     /** @var array<int, list<array-key>> arguments by reference, and the ones that they take their value from */
     public array $writes = [];
+    /** @var array<int, int> kinds that each argument no longer carries after the call, as it throws an exception if it is not valid */
+    public array $validates = [];
     /** The result is the element of the object whose key is the first argument */
     public bool $reads = false;
 }

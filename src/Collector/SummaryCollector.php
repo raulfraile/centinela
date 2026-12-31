@@ -72,6 +72,12 @@ final class SummaryCollector implements Collector
             $this->recorder->record($node, $scope, $this->facts($scope));
         }
 
+        if ($node instanceof Node\Stmt\Foreach_) {
+            $this->recorder->recordLoop($node, $scope, $this->facts($scope));
+
+            return null;
+        }
+
         if ($node instanceof InFunctionNode) {
             $this->parameters[$node->getFunctionReflection()->getName()] = $node->getOriginalNode()->params;
 

@@ -252,5 +252,8 @@ parameters:
             'array_push()': {0: ['*']}
             'array_unshift()': {0: ['*']}
 
+        # Functions that throw an exception if an argument is not valid, and what the argument no longer carries
+        validators: []
+
         # Methods that return the element whose key is the first argument
         reads: []
