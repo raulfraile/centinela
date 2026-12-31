@@ -284,7 +284,7 @@ function groups(): void
         echo $match[3]; // error: html
         echo $match[0]; // error: html
     }
-    preg_match('/(?<name>\w+)(?:x)=(?P<value>[^;]+)(["(])/', $_GET['x'], $match);
+    preg_match('/(?<name>\w+)(?:x)=(?P<value>[^;]+)([^)]+)/', $_GET['x'], $match);
     echo $match['name'];
     echo $match[1];
     echo $match['value']; // error: html
