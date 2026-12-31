@@ -1,0 +1,169 @@
+<?php
+
+namespace Centinela\Examples\Php;
+
+function guards(string $base): void
+{
+    $name = $_GET['name'];
+    if (preg_match('/^[a-z0-9_]+$/', $name)) {
+        include 'pages/'.$name.'.php';
+    }
+    if (preg_match('/[a-z]+/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^.+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^a|b$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (1 !== preg_match('/^(?:a|b)$/', $name)) {
+        return;
+    }
+    include 'pages/'.$name.'.php';
+}
+
+final class Pages
+{
+    private const ALLOWED = ['a' => 1, 'b' => 2];
+
+    public function show(): void
+    {
+        $page = $_GET['page'];
+        if (!isset(self::ALLOWED[$page])) {
+            throw new \Exception();
+        }
+        include $page;
+    }
+
+    public function show2(): void
+    {
+        $page = \array_key_exists($_GET['page'], self::ALLOWED) ? $_GET['page'] : 'a';
+        include $page;
+    }
+}
+
+function files(): void
+{
+    file_get_contents('/data/'.$_GET['file']); // error: path
+    file_get_contents('/data/'.basename($_GET['file']));
+    $path = realpath('/data/'.$_GET['file']);
+    if (0 !== strpos($path, '/data/')) {
+        return;
+    }
+    readfile($path);
+    move_uploaded_file($_FILES['x']['tmp_name'], '/data/'.$_FILES['x']['name']); // error: path
+}
+
+function realpathIsNeeded(): void
+{
+    $path = '/data/'.$_GET['file'];
+    if (0 === strpos($path, '/data/')) {
+        readfile($path); // error: path
+    }
+}
+
+function archive(\ZipArchive $zip): void
+{
+    for ($i = 0; $i < $zip->numFiles; ++$i) {
+        $name = $zip->getNameIndex($i);
+        file_put_contents('/data/'.$name, 'x'); // error: archive
+        if (false !== strpos($name, '..')) {
+            continue;
+        }
+        file_put_contents('/data/'.$name, 'x');
+    }
+}
+
+function formats(\PDO $db): void
+{
+    $db->query(sprintf('SELECT %d', $_GET['id']));
+    $db->query(sprintf('SELECT %d, %s', $_GET['id'], 'x'));
+    $db->query(sprintf('SELECT %s', $_GET['id'])); // error: sql
+    $db->query(sprintf('SELECT %2$d, %1$s', $_GET['id'], $_GET['x'])); // error: sql
+}
+
+function headers(): void
+{
+    header('Location: /users/'.$_GET['id']);
+    header('Location: '.$_GET['url']); // error: redirect
+    header('X-Name: '.$_GET['url']);
+}
+
+function json(): void
+{
+    header('Content-Type: application/json');
+    echo $_GET['x'];
+}
+
+function server(): void
+{
+    echo $_SERVER['SERVER_NAME'];
+    echo $_SERVER['DOCUMENT_ROOT'];
+    echo $_SERVER['REQUEST_URI']; // error: html
+}
+
+function others(): void
+{
+    unserialize($_COOKIE['x']); // error: unserialize
+    $function = $_GET['f'];
+    $function(); // error: callable
+    eval($_GET['x']); // error: eval
+    `ls {$_GET['x']}`; // error: shell
+    print $_GET['x']; // error: html
+    call_user_func($_GET['f']); // error: callable
+    parse_str($_SERVER['QUERY_STRING'], $query);
+    echo $query['x']; // error: html
+    exit($_GET['x']); // error: html
+}
+
+function structures(string $kind): void
+{
+    switch ($kind) {
+        case 'a':
+            $x = $_GET['x'];
+            break;
+        default:
+            $x = 'x';
+    }
+    echo $x; // error: html
+    while (true) {
+        $y = $_GET['y'];
+        if ($y) {
+            break;
+        }
+    }
+    echo $y; // error: html
+    do {
+        $z = $_GET['z'];
+    } while (!ctype_alnum($z));
+    echo $z;
+    try {
+        $w = $_GET['w'];
+        throw new \Exception();
+    } catch (\Exception $e) {
+        echo $w; // error: html
+        $w = '';
+    } finally {
+        echo 'x';
+    }
+    echo $w;
+}
+
+function sign(string $x): string
+{
+    return hash_hmac('sha256', $x, 'key');
+}
+
+function timing(string $given, string $x): bool
+{
+    $expected = 'sha256='.hash_hmac('sha256', $x, 'key');
+    if ($given === $expected) { // error: timing
+        return true;
+    }
+    if (hash_equals($expected, $given) || $given === $x) {
+        return true;
+    }
+
+    return sign($x) == $given; // error: timing
+}

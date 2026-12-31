@@ -1,0 +1,70 @@
+parameters:
+    centinela:
+        sources:
+            'Symfony\Component\HttpFoundation\Request::$query': input
+            'Symfony\Component\HttpFoundation\Request::$request': input
+            'Symfony\Component\HttpFoundation\Request::$cookies': input
+            'Symfony\Component\HttpFoundation\Request::$headers': input
+            'Symfony\Component\HttpFoundation\Request::$files': input
+            'Symfony\Component\HttpFoundation\Request::get()': input
+            'Symfony\Component\HttpFoundation\Request::getContent()': input
+            'Symfony\Component\HttpFoundation\Request::toArray()': input
+            'Symfony\Component\HttpFoundation\Request::getPayload()': input
+            'Symfony\Component\HttpFoundation\Request::getPathInfo()': input
+            'Symfony\Component\HttpFoundation\Request::getRequestUri()': input
+            'Symfony\Component\HttpFoundation\Request::getUri()': input
+            'Symfony\Component\HttpFoundation\Request::getQueryString()': input
+            'Symfony\Component\HttpFoundation\Request::getUser()': input
+            'Symfony\Component\HttpFoundation\Request::getPassword()': input
+            'Symfony\Component\HttpFoundation\File\UploadedFile::getClientOriginalName()': input
+            'Symfony\Component\HttpFoundation\File\UploadedFile::getClientOriginalPath()': input
+            'Symfony\Component\HttpFoundation\File\UploadedFile::getClientOriginalExtension()': input
+            'Symfony\Component\HttpFoundation\File\UploadedFile::getClientMimeType()': input
+
+        sinks:
+            'Symfony\Component\HttpFoundation\Response::__construct()': {0: html}
+            'Symfony\Component\HttpFoundation\Response::setContent()': {0: html}
+            'Symfony\Component\HttpFoundation\RedirectResponse::__construct()': {0: redirect}
+            'Symfony\Component\HttpFoundation\RedirectResponse::setTargetUrl()': {0: redirect}
+            'Symfony\Bundle\FrameworkBundle\Controller\AbstractController::redirect()': {0: redirect}
+            'Symfony\Bundle\FrameworkBundle\Controller\AbstractController::file()': {0: path}
+            'Symfony\Component\HttpFoundation\BinaryFileResponse::__construct()': {0: path}
+            'Symfony\Component\HttpFoundation\File\File::move()': {0: path, 1: path}
+            'Symfony\Component\Process\Process::fromShellCommandline()': {0: shell}
+            'Symfony\Contracts\HttpClient\HttpClientInterface::request()': {1: url}
+            'Symfony\Component\Filesystem\Filesystem::copy()': {0: path, 1: path}
+            'Symfony\Component\Filesystem\Filesystem::mkdir()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::touch()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::remove()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::rename()': {0: path, 1: path}
+            'Symfony\Component\Filesystem\Filesystem::symlink()': {0: path, 1: path}
+            'Symfony\Component\Filesystem\Filesystem::mirror()': {0: path, 1: path}
+            'Symfony\Component\Filesystem\Filesystem::dumpFile()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::appendToFile()': {0: path}
+            'Symfony\Component\Filesystem\Filesystem::readFile()': {0: path}
+            'Symfony\Component\Finder\Finder::in()': {0: path}
+            'Symfony\Component\ExpressionLanguage\ExpressionLanguage::evaluate()': {0: eval}
+            'Symfony\Component\ExpressionLanguage\ExpressionLanguage::compile()': {0: eval}
+            'Symfony\Component\DomCrawler\Crawler::filterXPath()': {0: xpath}
+            'Symfony\Component\DomCrawler\Crawler::evaluate()': {0: xpath}
+            'Symfony\Component\Ldap\LdapInterface::query()': {0: ldap, 1: ldap}
+            'Twig\Environment::createTemplate()': {0: template}
+            'Twig\Markup::__construct()': {0: html}
+
+        sanitizers:
+            'Symfony\Component\HtmlSanitizer\HtmlSanitizerInterface::sanitize()': html
+            'Symfony\Component\Ldap\LdapInterface::escape()': ldap
+            'Symfony\Component\String\Slugger\SluggerInterface::slug()': all
+
+        passes:
+            'Symfony\Component\HttpFoundation\ParameterBag::all()': [this]
+            'Symfony\Component\HttpFoundation\HeaderBag::all()': [this]
+            'Symfony\Component\HttpFoundation\ParameterBag::getIterator()': [this]
+            'Symfony\Component\String\AbstractString::toString()': [this]
+
+        reads:
+            - 'Symfony\Component\HttpFoundation\ParameterBag::get()'
+            - 'Symfony\Component\HttpFoundation\ParameterBag::getString()'
+            - 'Symfony\Component\HttpFoundation\InputBag::get()'
+            - 'Symfony\Component\HttpFoundation\InputBag::getString()'
+            - 'Symfony\Component\HttpFoundation\HeaderBag::get()'

@@ -50,7 +50,7 @@ final class TaintRule implements Rule
             }
         }
 
-        /** @var array<string, list<Finding>> $places */
+        /** @var array<string, non-empty-list<Finding>> $places */
         $places = [];
         foreach ((new Linker($summaries, $ancestors))->link() as $finding) {
             $places[implode(':', $finding->place())][] = $finding;
@@ -71,7 +71,9 @@ final class TaintRule implements Rule
     {
         $finding = $findings[0];
         $kind = $finding->kind;
-        $message = sprintf('Possible %s: %s reaches %s.', Kind::description($kind), $finding->source, $finding->sink);
+        $message = Kind::MAC === $kind
+            ? sprintf('Possible %s: the result of %s is compared with %s.', Kind::description($kind), $finding->source, $finding->sink)
+            : sprintf('Possible %s: %s reaches %s.', Kind::description($kind), $finding->source, $finding->sink);
 
         $path = [];
         foreach ($finding->steps as [$file, $line, $label]) {
@@ -85,7 +87,7 @@ final class TaintRule implements Rule
             ->line($finding->line)
             ->addTip('Path: '.implode(' → ', $path));
 
-        $others = count(array_unique(array_map(static fn (Finding $other): string => $other->source, $findings))) - 1;
+        $others = count(array_unique(array_map(static fn(Finding $other): string => $other->source, $findings))) - 1;
         if ($others > 0) {
             $builder->addTip(sprintf('%d more %s here.', $others, 1 === $others ? 'input arrives' : 'inputs arrive'));
         }

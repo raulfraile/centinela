@@ -1,0 +1,51 @@
+parameters:
+    centinela:
+        rules:
+            taint: true
+            tlsVerification: true
+            cipher: true
+            unserialize: true
+            xxe: true
+            passwordHash: true
+            cookie: true
+            csrfDisabled: true
+
+conditionalTags:
+    Centinela\Collector\SummaryCollector:
+        phpstan.collector: %centinela.rules.taint%
+    Centinela\Collector\ClassCollector:
+        phpstan.collector: %centinela.rules.taint%
+    Centinela\Parser\EndOfFileVisitor:
+        phpstan.parser.richParserNodeVisitor: %centinela.rules.taint%
+    Centinela\Rule\TaintRule:
+        phpstan.rules.rule: %centinela.rules.taint%
+    Centinela\Rule\Misuse\TlsVerificationRule:
+        phpstan.rules.rule: %centinela.rules.tlsVerification%
+    Centinela\Rule\Misuse\CipherRule:
+        phpstan.rules.rule: %centinela.rules.cipher%
+    Centinela\Rule\Misuse\UnserializeRule:
+        phpstan.rules.rule: %centinela.rules.unserialize%
+    Centinela\Rule\Misuse\XxeRule:
+        phpstan.rules.rule: %centinela.rules.xxe%
+    Centinela\Rule\Misuse\XmlPropertyRule:
+        phpstan.rules.rule: %centinela.rules.xxe%
+    Centinela\Rule\Misuse\PasswordHashRule:
+        phpstan.rules.rule: %centinela.rules.passwordHash%
+    Centinela\Rule\Misuse\CookieRule:
+        phpstan.rules.rule: %centinela.rules.cookie%
+    Centinela\Rule\Misuse\CsrfDisabledRule:
+        phpstan.rules.rule: %centinela.rules.csrfDisabled%
+
+services:
+    - Centinela\Collector\SummaryCollector
+    - Centinela\Collector\ClassCollector
+    - Centinela\Parser\EndOfFileVisitor
+    - Centinela\Rule\TaintRule
+    - Centinela\Rule\Misuse\TlsVerificationRule
+    - Centinela\Rule\Misuse\CipherRule
+    - Centinela\Rule\Misuse\UnserializeRule
+    - Centinela\Rule\Misuse\XxeRule
+    - Centinela\Rule\Misuse\XmlPropertyRule
+    - Centinela\Rule\Misuse\PasswordHashRule
+    - Centinela\Rule\Misuse\CookieRule
+    - Centinela\Rule\Misuse\CsrfDisabledRule

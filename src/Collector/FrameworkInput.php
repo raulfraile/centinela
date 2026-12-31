@@ -62,7 +62,7 @@ final class FrameworkInput
                 }
             }
 
-            $placeholders = $placeholders ?? $this->placeholders($method);
+            $placeholders ??= $this->placeholders($method);
             // An object in the place of a placeholder comes from the database
             if (isset($placeholders[$name]) && self::isText($parameter->type)) {
                 $input[$name] = $this->source('route parameter "'.$name.'"', $parameter, $scope);

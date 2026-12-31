@@ -23,7 +23,7 @@ final class Summary
     public string $file;
     /** @var array<array-key, Taint> "r" is the result, and the numbers are parameters by reference */
     public array $results = [];
-    /** @var array<string, SinkData> */
+    /** @var array<array-key, SinkData> */
     public array $sinks = [];
     /** @var array<string, CallData> */
     public array $calls = [];
@@ -93,14 +93,14 @@ final class Summary
      */
     public function toArray(): array
     {
-        $convert = static fn (Taint $taint): array => $taint->toArray();
+        $convert = static fn(Taint $taint): array => $taint->toArray();
 
         return [
             $this->function,
             $this->file,
             array_map($convert, $this->results),
-            array_map(static fn (array $sink): array => [$sink['label'], $sink['line'], $sink['kinds'], $sink['taint']->toArray()], array_values($this->sinks)),
-            array_map(static fn (array $call): array => [$call['callees'], $call['label'], $call['line'], array_map($convert, $call['arguments'])], $this->calls),
+            array_map(static fn(array $sink): array => [$sink['label'], $sink['line'], $sink['kinds'], $sink['taint']->toArray()], array_values($this->sinks)),
+            array_map(static fn(array $call): array => [$call['callees'], $call['label'], $call['line'], array_map($convert, $call['arguments'])], $this->calls),
             array_map($convert, $this->properties),
         ];
     }
@@ -110,18 +110,28 @@ final class Summary
      */
     public static function fromArray(array $data): self
     {
-        $convert = static fn (array $taint): Taint => Taint::fromArray($taint);
-
         $summary = new self($data[0], $data[1]);
-        $summary->results = array_map($convert, $data[2]);
+        $summary->results = self::taints($data[2]);
         foreach ($data[3] as $id => $sink) {
-            $summary->sinks[(string) $id] = ['label' => $sink[0], 'line' => $sink[1], 'kinds' => $sink[2], 'taint' => Taint::fromArray($sink[3])];
+            $summary->sinks[$id] = ['label' => $sink[0], 'line' => $sink[1], 'kinds' => $sink[2], 'taint' => Taint::fromArray($sink[3])];
         }
         foreach ($data[4] as $id => $call) {
-            $summary->calls[(string) $id] = ['callees' => $call[0], 'label' => $call[1], 'line' => $call[2], 'arguments' => array_map($convert, $call[3])];
+            $summary->calls[(string) $id] = ['callees' => $call[0], 'label' => $call[1], 'line' => $call[2], 'arguments' => self::taints($call[3])];
         }
-        $summary->properties = array_map($convert, $data[5]);
+        $summary->properties = self::taints($data[5]);
 
         return $summary;
+    }
+
+    /**
+     * @template TKey of array-key
+     *
+     * @param array<TKey, TaintData> $data
+     *
+     * @return array<TKey, Taint>
+     */
+    private static function taints(array $data): array
+    {
+        return array_map([Taint::class, 'fromArray'], $data);
     }
 }

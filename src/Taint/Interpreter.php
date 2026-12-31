@@ -14,7 +14,7 @@ use PhpParser\Node\Stmt;
  */
 final class Interpreter
 {
-    private const ALL = Kind::INPUT | Kind::ARCHIVE;
+    private const ALL = Kind::INPUT | Kind::ARCHIVE | Kind::MAC;
     private const FILES = Kind::PATH | Kind::ARCHIVE | Kind::INCLUDE;
     private const MAX_ITERATIONS = 4;
     private const MAX_CLOSURES = 4;
@@ -599,8 +599,26 @@ final class Interpreter
             return $this->withPrefix($left->flat()->union($right->flat()), $this->prefix($node));
         }
 
+        if ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || $node instanceof Expr\BinaryOp\Equal || $node instanceof Expr\BinaryOp\NotEqual) {
+            if (null === $this->constant($node->left) && null === $this->constant($node->right) && null === self::literal($node->left) && null === self::literal($node->right)) {
+                $this->comparison($node, $left->union($right));
+            }
+
+            return Taint::none();
+        }
+
         // The union of two arrays, unless one of them is a number
         return $node instanceof Expr\BinaryOp\Plus && !$this->isNumber($node->left) && !$this->isNumber($node->right) ? $left->union($right) : Taint::none();
+    }
+
+    /**
+     * Only hashes that are computed here, or by a function that is called here: any parameter may be compared.
+     */
+    private function comparison(Expr\BinaryOp $node, Taint $taint): void
+    {
+        $this->sink($node, $node->getOperatorSigil(), Kind::MAC, $taint->flat()->map(static function (Origin $origin): Taint {
+            return Origin::SOURCE === $origin->type || Origin::CALL === $origin->type ? Taint::from($origin) : Taint::none();
+        }));
     }
 
     private function isNumber(Expr $node): bool
@@ -660,7 +678,7 @@ final class Interpreter
 
     /**
      * @param Expr\Closure|Expr\ArrowFunction $node
-     * @param list<Taint>                     $arguments
+     * @param array<int, Taint>               $arguments
      */
     private function closure(Expr $node, array $arguments, State $state): Taint
     {
@@ -854,7 +872,7 @@ final class Interpreter
     {
         if ('sprintf()' === $fact->label && isset($nodes[0])) {
             $format = $this->constant($nodes[0]);
-            if (null !== $format && [] === array_filter($nodes, static fn (Expr $node): bool => $node instanceof Expr\Array_)) {
+            if (null !== $format && [] === array_filter($nodes, static fn(Expr $node): bool => $node instanceof Expr\Array_)) {
                 return self::textArguments($format);
             }
         }
@@ -876,7 +894,7 @@ final class Interpreter
             if (!isset($match[2])) {
                 continue;
             }
-            $position = '' !== $match[1] ? (int) $match[1] : $next++;
+            $position = '' !== ($match[1] ?? '') ? (int) $match[1] : $next++;
             if ('s' === $match[2]) {
                 $positions[] = $position;
             }
@@ -907,7 +925,7 @@ final class Interpreter
         }
 
         $id = $node->getStartFilePos().'-'.$node->getEndFilePos();
-        $this->summary->addCall($id, $fact->callees, $fact->label, $node->getStartLine(), array_filter($taints, static fn (Taint $taint): bool => !$taint->isEmpty()));
+        $this->summary->addCall($id, $fact->callees, $fact->label, $node->getStartLine(), array_filter($taints, static fn(Taint $taint): bool => !$taint->isEmpty()));
 
         // The method may change the properties of the object
         if (($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall) && $node->var instanceof Expr\Variable && is_string($node->var->name)) {

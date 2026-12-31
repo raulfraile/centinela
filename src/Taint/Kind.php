@@ -25,8 +25,10 @@ final class Kind
     public const XPATH = 2048;
     public const TEMPLATE = 4096;
     public const ARCHIVE = 8192;
+    /** The result of a keyed hash, that has to be compared in constant time */
+    public const MAC = 16384;
 
-    /** Everything that user input may carry: all but the names of archive entries */
+    /** Everything that user input may carry: all but the names of archive entries and the hashes */
     public const INPUT = 8191;
 
     private const NAMES = [
@@ -44,6 +46,7 @@ final class Kind
         'xpath' => self::XPATH,
         'template' => self::TEMPLATE,
         'archive' => self::ARCHIVE,
+        'mac' => self::MAC,
     ];
 
     /** Identifier, description, CWE and advice */
@@ -62,6 +65,7 @@ final class Kind
         self::XPATH => ['taint.xpath', 'XPath injection', 643, 'Compare the value with a list of allowed ones.'],
         self::TEMPLATE => ['taint.template', 'template injection', 1336, 'Pass the value as a variable of a fixed template.'],
         self::ARCHIVE => ['archive', 'extraction outside of the directory', 22, 'Reject names with "..", or use only the basename().'],
+        self::MAC => ['timing', 'timing attack', 208, 'Use hash_equals(), or password_verify() for passwords.'],
     ];
 
     /**
@@ -89,7 +93,7 @@ final class Kind
      */
     public static function split(int $kinds): array
     {
-        return array_values(array_filter(self::NAMES, static fn (int $kind): bool => 0 !== ($kinds & $kind)));
+        return array_values(array_filter(self::NAMES, static fn(int $kind): bool => 0 !== ($kinds & $kind)));
     }
 
     public static function identifier(int $kind): string

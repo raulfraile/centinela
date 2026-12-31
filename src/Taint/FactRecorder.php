@@ -35,20 +35,23 @@ final class FactRecorder
                 $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
             }
         } elseif ($node instanceof Expr\ArrayDimFetch) {
-            if (null !== $node->dim) {
+            $key = $node->dim;
+            if (null !== $key) {
                 $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
-                $this->recordConstant($node->dim, $scope, $facts);
+                $this->recordConstant($key, $scope, $facts);
             }
         } elseif ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) {
-            if ($node->name instanceof Node\Identifier) {
+            $name = $node->name;
+            if ($name instanceof Node\Identifier) {
                 $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
-                $this->recordProperty($node, $scope->getType($node->var), $node->name->name, $scope, $facts);
+                $this->recordProperty($node, $scope->getType($node->var), $name->name, $facts);
             }
         } elseif ($node instanceof Expr\StaticPropertyFetch) {
-            if ($node->name instanceof Node\VarLikeIdentifier) {
+            $name = $node->name;
+            if ($name instanceof Node\VarLikeIdentifier) {
                 $facts->setSafe($node, self::isSafe($scope->getNativeType($node)));
                 $type = $node->class instanceof Node\Name ? $scope->resolveTypeByName($node->class) : $scope->getType($node->class);
-                $this->recordProperty($node, $type, $node->name->name, $scope, $facts);
+                $this->recordProperty($node, $type, $name->name, $facts);
             }
         } elseif ($node instanceof Expr\ClassConstFetch || $node instanceof Expr\ConstFetch) {
             $this->recordConstant($node, $scope, $facts);
@@ -104,7 +107,7 @@ final class FactRecorder
         }
     }
 
-    private function recordProperty(Expr $node, Type $type, string $name, Scope $scope, Facts $facts): void
+    private function recordProperty(Expr $node, Type $type, string $name, Facts $facts): void
     {
         foreach ($type->getObjectClassReflections() as $class) {
             $source = $this->specification->property(self::withAncestors($class), $name);
@@ -172,7 +175,9 @@ final class FactRecorder
         foreach ($type->getObjectClassReflections() as $class) {
             $specification = null;
             if ($this->specification->hasMethod($name)) {
-                $specification = $this->specification->method(self::withAncestors($class), $name);
+                // A class with its own constructor does not use the one of its parent
+                $classes = '__construct' === $name && $class->hasNativeMethod($name) ? [$class->getNativeMethod($name)->getDeclaringClass()->getName()] : self::withAncestors($class);
+                $specification = $this->specification->method($classes, $name);
             }
             if (!$class->hasNativeMethod($name)) {
                 if (null === $specification) {
@@ -194,7 +199,7 @@ final class FactRecorder
             }
             if (null !== $specification) {
                 $call->specification = $specification;
-            } elseif (null !== $method && !$method->getDeclaringClass()->isBuiltin()) {
+            } elseif (!$method->getDeclaringClass()->isBuiltin()) {
                 $call->callees[] = strtolower($method->getDeclaringClass()->getName().'::'.$name);
             }
         }
@@ -203,14 +208,14 @@ final class FactRecorder
     }
 
     /**
-     * @param list<ParametersAcceptor>|array<array-key, ParametersAcceptor> $variants
+     * @param array<ParametersAcceptor> $variants
      */
     private function mapArguments(CallFact $call, Expr\CallLike $node, array $variants): void
     {
         $names = [];
         $variant = reset($variants);
         if (false !== $variant) {
-            foreach (array_values($variant->getParameters()) as $position => $parameter) {
+            foreach ($variant->getParameters() as $position => $parameter) {
                 $names[$parameter->getName()] = $position;
                 if ($parameter->isVariadic()) {
                     $call->variadic = $position;

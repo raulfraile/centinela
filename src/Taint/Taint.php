@@ -167,7 +167,7 @@ final class Taint
      */
     public function keep(int $kinds): self
     {
-        return $this->map(static fn (Origin $origin): self => self::from($origin->withKinds($origin->kinds & $kinds)));
+        return $this->map(static fn(Origin $origin): self => self::from($origin->withKinds($origin->kinds & $kinds)));
     }
 
     public function remove(int $kinds): self
@@ -180,7 +180,7 @@ final class Taint
      */
     public function withSteps(array $steps): self
     {
-        return $this->map(static fn (Origin $origin): self => self::from($origin->withSteps($steps)));
+        return $this->map(static fn(Origin $origin): self => self::from($origin->withSteps($steps)));
     }
 
     /**
@@ -241,7 +241,7 @@ final class Taint
             $elements[$key] = $element->toArray();
         }
 
-        return [array_map(static fn (Origin $origin): array => $origin->toArray(), array_values($this->origins)), $elements];
+        return [array_map(static fn(Origin $origin): array => $origin->toArray(), array_values($this->origins)), $elements];
     }
 
     /**

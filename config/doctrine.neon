@@ -1,0 +1,62 @@
+parameters:
+    centinela:
+        sinks:
+            'Doctrine\DBAL\Connection::executeQuery()': {0: sql}
+            'Doctrine\DBAL\Connection::executeStatement()': {0: sql}
+            'Doctrine\DBAL\Connection::executeCacheQuery()': {0: sql}
+            'Doctrine\DBAL\Connection::prepare()': {0: sql}
+            'Doctrine\DBAL\Connection::query()': {0: sql}
+            'Doctrine\DBAL\Connection::exec()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchAssociative()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchNumeric()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchOne()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchAllAssociative()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchAllNumeric()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchAllKeyValue()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchAllAssociativeIndexed()': {0: sql}
+            'Doctrine\DBAL\Connection::fetchFirstColumn()': {0: sql}
+            'Doctrine\DBAL\Connection::iterateAssociative()': {0: sql}
+            'Doctrine\DBAL\Connection::iterateNumeric()': {0: sql}
+            'Doctrine\DBAL\Connection::iterateColumn()': {0: sql}
+            'Doctrine\DBAL\Connection::iterateKeyValue()': {0: sql}
+            'Doctrine\DBAL\Connection::insert()': {0: sql}
+            'Doctrine\DBAL\Connection::update()': {0: sql}
+            'Doctrine\DBAL\Connection::delete()': {0: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::select()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::addSelect()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::from()': {0: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::join()': {1: sql, 3: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::innerJoin()': {1: sql, 3: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::leftJoin()': {1: sql, 3: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::rightJoin()': {1: sql, 3: sql}
+            'Doctrine\DBAL\Query\QueryBuilder::where()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::andWhere()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::orWhere()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::having()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::andHaving()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::orHaving()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::groupBy()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::addGroupBy()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::orderBy()': {'*': sql}
+            'Doctrine\DBAL\Query\QueryBuilder::addOrderBy()': {'*': sql}
+            'Doctrine\ORM\EntityManagerInterface::createQuery()': {0: sql}
+            'Doctrine\ORM\EntityManagerInterface::createNativeQuery()': {0: sql}
+            'Doctrine\ORM\QueryBuilder::select()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::addSelect()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::where()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::andWhere()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::orWhere()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::having()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::andHaving()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::orHaving()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::groupBy()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::addGroupBy()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::orderBy()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::addOrderBy()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::join()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::innerJoin()': {'*': sql}
+            'Doctrine\ORM\QueryBuilder::leftJoin()': {'*': sql}
+        sanitizers:
+            'Doctrine\DBAL\Connection::quote()': sql
+            'Doctrine\DBAL\Connection::quoteIdentifier()': sql
+            'Doctrine\DBAL\Connection::quoteSingleIdentifier()': sql

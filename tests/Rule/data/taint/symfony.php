@@ -1,0 +1,108 @@
+<?php
+
+namespace Centinela\Examples\Symfony;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\QueryBuilder;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+final class Payload
+{
+    public string $name = '';
+    public int $age = 0;
+}
+
+final class Controller
+{
+    private Connection $connection;
+    private HttpClientInterface $client;
+
+    public function __construct(Connection $connection, HttpClientInterface $client)
+    {
+        $this->connection = $connection;
+        $this->client = $client;
+    }
+
+    public function queries(Request $request, QueryBuilder $builder): void
+    {
+        $this->connection->executeQuery('SELECT '.$request->query->get('id')); // error: sql
+        $this->connection->executeQuery('SELECT '.$request->query->getInt('id'));
+        $this->connection->executeQuery('SELECT '.$request->attributes->get('id'));
+        $this->connection->executeQuery('SELECT ?', [$request->query->get('id')]);
+        $this->connection->executeQuery('SELECT '.$this->connection->quote($request->getContent()));
+        $builder->where('a = '.$request->headers->get('x')); // error: sql
+        $builder->where('a = :a')->setParameter('a', $request->headers->get('x'));
+        $sort = $request->query->get('sort', 'name');
+        if (!\in_array($sort, ['name', 'date'], true)) {
+            $sort = 'name';
+        }
+        $builder->orderBy($sort);
+        $builder->orderBy($request->query->all()['sort']); // error: sql
+    }
+
+    public function responses(Request $request): Response
+    {
+        $name = $request->request->get('name');
+        if ($request->getMethod() === 'A') {
+            return new JsonResponse($name);
+        }
+        if ($request->getMethod() === 'B') {
+            return new Response($name, 200, ['Content-Type' => 'text/csv']);
+        }
+
+        return new Response('Hello '.$name); // error: html
+    }
+
+    public function redirects(Request $request): Response
+    {
+        if ($request->getMethod() === 'A') {
+            return new RedirectResponse('/users/'.$request->query->get('id'));
+        }
+        if ($request->getMethod() === 'B') {
+            return new RedirectResponse('https://example.com/?x='.$request->query->get('id'));
+        }
+
+        return new RedirectResponse($request->query->get('to')); // error: redirect
+    }
+
+    public function others(Request $request): void
+    {
+        Process::fromShellCommandline('ls '.$request->getContent()); // error: shell
+        new Process(['ls', $request->getContent()]);
+        $this->client->request('GET', $request->getContent()); // error: url
+        $this->client->request('GET', 'https://example.com/'.$request->getContent());
+    }
+
+    #[Route('/show/{name}/{id<\d+>}/{page}', name: 'show')]
+    public function route(string $name, string $id, int $page, string $other): Response
+    {
+        echo $id;
+        echo $page;
+        echo $other;
+
+        return new Response($name); // error: html
+    }
+
+    public function parameter(
+        #[MapQueryParameter]
+        string $q
+    ): void {
+        echo $q; // error: html
+    }
+
+    public function payload(
+        #[MapRequestPayload]
+        Payload $payload
+    ): void {
+        echo $payload->age;
+        echo $payload->name; // error: html
+    }
+}

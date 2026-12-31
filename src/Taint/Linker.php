@@ -94,7 +94,7 @@ final class Linker
         $this->followProperties();
 
         $findings = array_values($this->findings);
-        usort($findings, static fn (Finding $a, Finding $b): int => [$a->place(), count($a->steps), $a->source, $a->steps] <=> [$b->place(), count($b->steps), $b->source, $b->steps]);
+        usort($findings, static fn(Finding $a, Finding $b): int => [$a->place(), count($a->steps), $a->source, $a->steps] <=> [$b->place(), count($b->steps), $b->source, $b->steps]);
 
         return $findings;
     }
@@ -218,7 +218,7 @@ final class Linker
         foreach ($this->writes as $writes) {
             foreach ($writes as $property => $taint) {
                 // What depends on a parameter is already in the callers
-                $taint = $taint->map(static fn (Origin $origin): Taint => Origin::PARAMETER === $origin->type ? Taint::none() : Taint::from($origin));
+                $taint = $taint->map(static fn(Origin $origin): Taint => Origin::PARAMETER === $origin->type ? Taint::none() : Taint::from($origin));
                 if (!$taint->isEmpty()) {
                     $properties[$property] = isset($properties[$property]) ? $properties[$property]->union($taint) : $taint;
                 }
@@ -302,7 +302,7 @@ final class Linker
      */
     private function arguments(string $id, array $arguments): array
     {
-        return array_map(fn (Taint $taint): Taint => $this->resolve($id, $taint), $arguments);
+        return array_map(fn(Taint $taint): Taint => $this->resolve($id, $taint), $arguments);
     }
 
     /**

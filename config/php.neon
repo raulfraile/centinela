@@ -1,5 +1,9 @@
+# Functions and classes of PHP.
+#
+# The positions of the arguments start at 0. "this" is the object, and "*" all the arguments.
 parameters:
     centinela:
+        # Where the input of the users comes from. "input" is every kind of danger.
         sources:
             $_GET: input
             $_POST: input
@@ -9,32 +13,241 @@ parameters:
             $_FILES: input
             'getallheaders()': input
             'apache_request_headers()': input
+            'filter_input()': input
+            'filter_input_array()': input
             'ZipArchive::getNameIndex()': archive
+            'ZipArchive::statIndex()': archive
+            'PharFileInfo::getFilename()': archive
+            'PharFileInfo::getPathname()': archive
+            'zip_entry_name()': archive
+            'hash_hmac()': mac
+            'crypt()': mac
+            'sodium_crypto_auth()': mac
+            'sodium_crypto_generichash()': mac
+
+        # Arguments where input is dangerous
         sinks:
             'PDO::query()': {0: sql}
             'PDO::exec()': {0: sql}
             'PDO::prepare()': {0: sql}
             'mysqli_query()': {1: sql}
+            'mysqli_real_query()': {1: sql}
+            'mysqli_multi_query()': {1: sql}
+            'mysqli_prepare()': {1: sql}
+            'mysqli_execute_query()': {1: sql}
+            'mysqli::query()': {0: sql}
+            'mysqli::real_query()': {0: sql}
+            'mysqli::multi_query()': {0: sql}
+            'mysqli::prepare()': {0: sql}
+            'mysqli::execute_query()': {0: sql}
+            'pg_query()': {'*': sql}
+            'pg_send_query()': {1: sql}
+            'pg_prepare()': {2: sql}
+            'SQLite3::query()': {0: sql}
+            'SQLite3::querySingle()': {0: sql}
+            'SQLite3::exec()': {0: sql}
+            'SQLite3::prepare()': {0: sql}
+            'sqlsrv_query()': {1: sql}
+            'sqlsrv_prepare()': {1: sql}
+            'odbc_exec()': {1: sql}
+            'odbc_prepare()': {1: sql}
+            'oci_parse()': {1: sql}
+
             'exec()': {0: shell}
             'system()': {0: shell}
+            'passthru()': {0: shell}
+            'shell_exec()': {0: shell}
+            'popen()': {0: shell}
+            'proc_open()': {0: shell}
+            'pcntl_exec()': {0: shell}
+
+            'printf()': {'*': html}
+            'vprintf()': {'*': html}
+
             'file_get_contents()': {0: path}
+            'file_put_contents()': {0: path}
+            'file()': {0: path}
+            'fopen()': {0: path}
+            'readfile()': {0: path}
+            'copy()': {0: path, 1: path}
+            'rename()': {0: path, 1: path}
+            'unlink()': {0: path}
+            'mkdir()': {0: path}
+            'rmdir()': {0: path}
+            'touch()': {0: path}
+            'chmod()': {0: path}
+            'symlink()': {0: path, 1: path}
+            'link()': {0: path, 1: path}
+            'opendir()': {0: path}
+            'scandir()': {0: path}
+            'glob()': {0: path}
+            'parse_ini_file()': {0: path}
+            'highlight_file()': {0: path}
+            'show_source()': {0: path}
+            'move_uploaded_file()': {1: path}
+            'simplexml_load_file()': {0: path}
+            'SplFileObject::__construct()': {0: path}
+            'DirectoryIterator::__construct()': {0: path}
+            'DOMDocument::load()': {0: path}
+            'XMLReader::open()': {0: path}
+            'ZipArchive::open()': {0: path}
+
+            'curl_init()': {0: url}
+            'fsockopen()': {0: url}
+            'stream_socket_client()': {0: url}
+            'get_headers()': {0: url}
+            'SoapClient::__construct()': {0: url}
+
             'unserialize()': {0: unserialize}
+            'create_function()': {'*': eval}
+            'assert()': {0: eval}
+            'call_user_func()': {0: callable}
+            'call_user_func_array()': {0: callable}
+            'array_map()': {0: callable}
+            'array_filter()': {1: callable}
+            'usort()': {1: callable}
+            'uasort()': {1: callable}
+            'uksort()': {1: callable}
+            'register_shutdown_function()': {0: callable}
+
+            'ldap_search()': {1: ldap, 2: ldap}
+            'ldap_list()': {1: ldap, 2: ldap}
+            'ldap_read()': {1: ldap, 2: ldap}
+            'ldap_bind()': {1: ldap}
+            'DOMXPath::query()': {0: xpath}
+            'DOMXPath::evaluate()': {0: xpath}
+            'SimpleXMLElement::xpath()': {0: xpath}
+
+        # Functions that make their first argument safe, and for what. What they do with other arguments is not followed, so
+        # that the result of mysqli_real_escape_string() is safe.
         sanitizers:
             'htmlspecialchars()': html
+            'htmlentities()': html
+            'strip_tags()': html
+            'json_encode()': html # it escapes quotes and slashes
+            'http_build_query()': [html, shell, path, include, url, redirect, archive]
             'escapeshellarg()': shell
             'basename()': [path, include]
+            'ldap_escape()': ldap
+            'urlencode()': [html, shell, path, include, url, redirect, xpath, ldap, archive]
+            'rawurlencode()': [html, shell, path, include, url, redirect, xpath, ldap, archive]
             'PDO::quote()': sql
+            'mysqli::real_escape_string()': sql
+            'mysqli::escape_string()': sql
+            'SQLite3::escapeString()': sql
+            'base64_encode()': all # the result has no special characters
+            'bin2hex()': all
+
+        # Arguments that end in the result
         passes:
             'trim()': [0]
+            'ltrim()': [0]
+            'rtrim()': [0]
+            'chop()': [0]
             'strtolower()': [0]
             'strtoupper()': [0]
-            'sprintf()': ['*']
+            'ucfirst()': [0]
+            'lcfirst()': [0]
+            'ucwords()': [0]
+            'nl2br()': [0]
+            'stripslashes()': [0]
+            'stripcslashes()': [0]
+            'htmlspecialchars_decode()': [0]
+            'html_entity_decode()': [0]
+            'urldecode()': [0]
+            'rawurldecode()': [0]
+            'base64_decode()': [0]
+            'hex2bin()': [0]
+            'str_rot13()': [0]
+            'strrev()': [0]
+            'str_repeat()': [0]
+            'str_pad()': [0, 2]
+            'substr()': [0]
+            'mb_substr()': [0]
+            'mb_strtolower()': [0]
+            'mb_strtoupper()': [0]
+            'mb_convert_case()': [0]
+            'mb_convert_encoding()': [0]
+            'mb_trim()': [0]
+            'iconv()': [2]
+            'utf8_encode()': [0]
+            'utf8_decode()': [0]
+            'normalizer_normalize()': [0]
+            'strstr()': [0]
+            'stristr()': [0]
+            'strrchr()': [0]
+            'strtr()': ['*']
+            'strtok()': [0]
+            'wordwrap()': [0]
+            'chunk_split()': [0]
+            'str_replace()': [1, 2]
+            'str_ireplace()': [1, 2]
+            'substr_replace()': [0, 1]
+            'preg_replace()': [1, 2]
+            'preg_replace_callback()': [2]
+            'preg_quote()': [0]
+            'preg_split()': [1]
+            'explode()': [1]
+            'str_split()': [0]
+            'mb_str_split()': [0]
             'implode()': ['*']
+            'join()': ['*']
+            'sprintf()': ['*']
+            'vsprintf()': ['*']
+            'json_decode()': [0]
+            'unserialize()': [0]
+            'parse_url()': [0]
+            'pathinfo()': [0]
+            'dirname()': [0]
+            'realpath()': [0]
+            'print_r()': [0]
+            'var_export()': [0]
+            'serialize()': [0]
+            'strval()': [0]
+            'current()': [0]
+            'reset()': [0]
+            'end()': [0]
+            'next()': [0]
+            'max()': ['*']
+            'min()': ['*']
+            'compact()': []
+            'header()': []
             'array_map()': [1]
             'array_filter()': [0]
             'array_merge()': ['*']
-            'header()': []
-            'realpath()': [0]
+            'array_merge_recursive()': ['*']
+            'array_replace()': ['*']
+            'array_combine()': ['*']
+            'array_values()': [0]
+            'array_keys()': [0]
+            'array_flip()': [0]
+            'array_unique()': [0]
+            'array_reverse()': [0]
+            'array_slice()': [0]
+            'array_splice()': [0]
+            'array_chunk()': [0]
+            'array_column()': [0]
+            'array_diff()': [0]
+            'array_diff_key()': [0]
+            'array_intersect_key()': [0]
+            'array_change_key_case()': [0]
+            'array_pop()': [0]
+            'array_shift()': [0]
+            'array_reduce()': [2]
+            'array_fill_keys()': ['*']
+            'array_pad()': ['*']
+            'iterator_to_array()': [0]
+            'filter_var()': [0]
+            'addslashes()': [0]
+
+        # Arguments by reference, and the arguments that they take their value from
         writes:
             'preg_match()': {2: [1]}
+            'preg_match_all()': {2: [1]}
+            'parse_str()': {1: [0]}
+            'mb_parse_str()': {1: [0]}
+            'array_push()': {0: ['*']}
+            'array_unshift()': {0: ['*']}
+
+        # Methods that return the element whose key is the first argument
         reads: []

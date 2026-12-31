@@ -17,7 +17,7 @@ final class Specification
     private array $properties = [];
     /** @var array<string, CallSpecification> */
     private array $calls = [];
-    /** @var array<string, true> names of the methods, to discard most of the calls quickly */
+    /** @var array<array-key, true> names of the methods, to discard most of the calls quickly */
     private array $methods = [];
 
     /**
@@ -122,7 +122,7 @@ final class Specification
         $key = strtolower(ltrim(substr($name, 0, -2), '\\'));
         $position = strpos($key, '::');
         if (false !== $position) {
-            $this->methods[substr($key, $position + 2)] = true;
+            $this->methods[(string) substr($key, $position + 2)] = true;
         }
 
         return $this->calls[$key] ?? $this->calls[$key] = new CallSpecification();

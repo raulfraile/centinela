@@ -1,5 +1,8 @@
 includes:
     - config/php.neon
+    - config/symfony.neon
+    - config/doctrine.neon
+    - config/rules.neon
 
 parametersSchema:
     centinela: structure([
@@ -9,6 +12,16 @@ parametersSchema:
         passes: arrayOf(listOf(anyOf(int(), string())), string())
         writes: arrayOf(arrayOf(listOf(anyOf(int(), string()))), string())
         reads: listOf(string())
+        rules: structure([
+            taint: bool()
+            tlsVerification: bool()
+            cipher: bool()
+            unserialize: bool()
+            xxe: bool()
+            passwordHash: bool()
+            cookie: bool()
+            csrfDisabled: bool()
+        ])
     ])
 
 services:
@@ -23,15 +36,3 @@ services:
             reads: %centinela.reads%
     - Centinela\Taint\FactRecorder
     - Centinela\Collector\FrameworkInput
-    -
-        class: Centinela\Collector\SummaryCollector
-        tags: [phpstan.collector]
-    -
-        class: Centinela\Collector\ClassCollector
-        tags: [phpstan.collector]
-    -
-        class: Centinela\Parser\EndOfFileVisitor
-        tags: [phpstan.parser.richParserNodeVisitor]
-    -
-        class: Centinela\Rule\TaintRule
-        tags: [phpstan.rules.rule]
