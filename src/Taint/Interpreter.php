@@ -14,7 +14,6 @@ use PhpParser\Node\Stmt;
  */
 final class Interpreter
 {
-    private const ALL = Kind::INPUT | Kind::ARCHIVE | Kind::MAC;
     private const FILES = Kind::PATH | Kind::ARCHIVE | Kind::INCLUDE;
     private const MAX_ITERATIONS = 4;
     private const MAX_CLOSURES = 4;
@@ -70,7 +69,7 @@ final class Interpreter
                 continue;
             }
             $name = $parameter->var->name;
-            $taint = Taint::from(new Origin(Origin::PARAMETER, (string) $position, self::ALL));
+            $taint = Taint::from(new Origin(Origin::PARAMETER, (string) $position, Kind::ANY));
             $state->values[$name] = isset($input[$name]) ? $taint->union($input[$name]) : $taint;
             if ($parameter->byRef) {
                 $references[$position] = $name;
@@ -351,7 +350,7 @@ final class Interpreter
             $before = '';
             foreach ($node->parts as $part) {
                 if ($part instanceof Expr) {
-                    $taint = $taint->union($this->afterText($this->evaluate($part, $state)->flat(), $before));
+                    $taint = $taint->union($this->afterText($this->evaluate($part, $state)->flat()->changed(), $before));
                 } else {
                     $before .= $part->value;
                 }
@@ -549,7 +548,7 @@ final class Interpreter
             return $this->source(substr((string) strrchr('\\'.$property, '\\'), 1), $source, $node);
         }
 
-        return Taint::from(new Origin(Origin::PROPERTY, $property, self::ALL));
+        return Taint::from(new Origin(Origin::PROPERTY, $property, Kind::ANY));
     }
 
     private function assignOperation(Expr\AssignOp $node, State $state): Taint
@@ -562,7 +561,7 @@ final class Interpreter
         } else {
             $taint = $this->evaluate($node->expr, $state);
             if ($node instanceof Expr\AssignOp\Concat) {
-                $taint = $before->flat()->union($taint->flat());
+                $taint = $before->flat()->changed()->union($taint->flat()->changed());
             } elseif ($node instanceof Expr\AssignOp\Plus) {
                 $taint = $before->union($taint);
             } else {
@@ -599,7 +598,7 @@ final class Interpreter
 
         $right = $this->evaluate($node->right, $state);
         if ($node instanceof Expr\BinaryOp\Concat) {
-            return $this->withPrefix($left->flat()->union($this->afterText($right->flat(), $this->text($node->left))), $this->prefix($node));
+            return $this->withPrefix($left->flat()->changed()->union($this->afterText($right->flat()->changed(), $this->text($node->left))), $this->prefix($node));
         }
 
         if ($node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || $node instanceof Expr\BinaryOp\Equal || $node instanceof Expr\BinaryOp\NotEqual) {
@@ -835,6 +834,9 @@ final class Interpreter
         }
         if (!isset(self::KEEP_KEYS[$fact->label]) && !$specification->reads) {
             $result = $result->flat();
+            if (0 === $specification->source) {
+                $result = $result->changed();
+            }
         }
         if ('realpath()' === $fact->label) {
             $result = $result->asCanonical();
@@ -943,11 +945,11 @@ final class Interpreter
 
         foreach ($fact->references as $position => $unused) {
             if (isset($nodes[$position])) {
-                $this->assign($nodes[$position], Taint::from(new Origin(Origin::CALL, $id.':'.$position, self::ALL)), $state);
+                $this->assign($nodes[$position], Taint::from(new Origin(Origin::CALL, $id.':'.$position, Kind::ANY)), $state);
             }
         }
 
-        return $node instanceof Expr\New_ ? Taint::none() : Taint::from(new Origin(Origin::CALL, $id.':r', self::ALL));
+        return $node instanceof Expr\New_ ? Taint::none() : Taint::from(new Origin(Origin::CALL, $id.':r', Kind::ANY));
     }
 
     /**
@@ -1067,9 +1069,9 @@ final class Interpreter
         } elseif ($node instanceof Expr\Isset_) {
             if ($truth) {
                 foreach ($node->vars as $variable) {
-                    // isset(self::ALLOWED[$name])
-                    if ($variable instanceof Expr\ArrayDimFetch && null !== $variable->dim && $this->quiet($variable->var, $state)->isEmpty()) {
-                        $this->clean($variable->dim, self::ALL, $state);
+                    // isset(Kind::ANYOWED[$name])
+                    if ($variable instanceof Expr\ArrayDimFetch && null !== $variable->dim && self::isTrusted($this->quiet($variable->var, $state))) {
+                        $this->clean($variable->dim, Kind::ANY, $state);
                     }
                 }
             }
@@ -1109,8 +1111,8 @@ final class Interpreter
             }
             $text = $this->constant($other);
             $exact = $node instanceof Expr\BinaryOp\Identical || $node instanceof Expr\BinaryOp\NotIdentical || (null !== $text && !is_numeric($text));
-            if ($truth && $exact && $this->quiet($other, $state)->isEmpty()) {
-                $this->clean($value, self::ALL, $state);
+            if ($truth && $exact) {
+                $this->clean($value, Kind::ANY & ~$this->sharedKinds($value, $other, $state), $state);
             }
         }
     }
@@ -1127,15 +1129,15 @@ final class Interpreter
 
         if ($truth) {
             if (self::isFunction($node, ['ctype_alnum', 'ctype_alpha', 'ctype_digit', 'ctype_xdigit', 'is_numeric', 'is_int'])) {
-                $this->clean($arguments[0]->value, self::ALL, $state);
+                $this->clean($arguments[0]->value, Kind::ANY, $state);
             } elseif (isset($arguments[1]) && self::isFunction($node, ['in_array', 'array_key_exists', 'key_exists'])) {
-                if ($this->quiet($arguments[1]->value, $state)->isEmpty()) {
-                    $this->clean($arguments[0]->value, self::ALL, $state);
+                if (self::isTrusted($this->quiet($arguments[1]->value, $state))) {
+                    $this->clean($arguments[0]->value, Kind::ANY, $state);
                 }
             } elseif (isset($arguments[1]) && self::isFunction($node, ['preg_match'])) {
                 $pattern = $this->constant($arguments[0]->value);
                 if (null !== $pattern && self::isStrictPattern($pattern)) {
-                    $this->clean($arguments[1]->value, self::ALL, $state);
+                    $this->clean($arguments[1]->value, Kind::ANY, $state);
                 }
             } elseif (self::isFunction($node, ['str_starts_with'])) {
                 $this->assumePrefix($node, $state);
@@ -1155,7 +1157,7 @@ final class Interpreter
             return;
         }
         $value = $this->quiet($arguments[0]->value, $state);
-        if ($value->isCanonical() && $this->quiet($arguments[1]->value, $state)->isEmpty()) {
+        if ($value->isCanonical() && self::isTrusted($this->quiet($arguments[1]->value, $state))) {
             $this->clean($arguments[0]->value, self::FILES, $state);
         }
     }
@@ -1188,6 +1190,36 @@ final class Interpreter
         return false === strpos($rest, '|');
     }
 
+    /**
+     * Whether a value does not come from the user, as far as this function knows.
+     */
+    private static function isTrusted(Taint $taint): bool
+    {
+        foreach ($taint->origins() as $origin) {
+            if (Origin::SOURCE === $origin->type) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * What a value may still carry if it is equal to another. In "$name === basename($name)", all but paths.
+     */
+    private function sharedKinds(Expr $value, Expr $other, State $state): int
+    {
+        $origins = $this->quiet($value, $state)->origins();
+        $kinds = 0;
+        foreach ($this->quiet($other, $state)->origins() as $key => $origin) {
+            if (Origin::SOURCE === $origin->type || isset($origins[$key])) {
+                $kinds |= $origin->kinds;
+            }
+        }
+
+        return $kinds;
+    }
+
     private function clean(Expr $node, int $kinds, State $state): void
     {
         if ($node instanceof Expr\Assign) {
@@ -1198,7 +1230,19 @@ final class Interpreter
             $node = $node->getArgs()[0]->value;
         }
         if ($node instanceof Expr\Variable || $node instanceof Expr\ArrayDimFetch || $node instanceof Expr\PropertyFetch || $node instanceof Expr\StaticPropertyFetch) {
-            $this->assign($node, $this->quiet($node, $state)->remove($kinds), $state, false);
+            $taint = $this->quiet($node, $state);
+            if (0 === $kinds || $taint->isEmpty()) {
+                return;
+            }
+            $this->assign($node, $taint->remove($kinds), $state, false);
+
+            // What was made with the value before the check is also safe
+            if ($taint->isWhole()) {
+                $origins = $taint->origins();
+                foreach ($state->values as $name => $value) {
+                    $state->values[$name] = $value->map(static fn(Origin $origin): Taint => Taint::from(isset($origins[$origin->key()]) ? $origin->withKinds($origin->kinds & ~$kinds) : $origin));
+                }
+            }
         }
     }
 
@@ -1351,7 +1395,7 @@ final class Interpreter
         if ($node instanceof Expr\ConstFetch) {
             $name = $node->name->toLowerString();
 
-            return 'true' === $name || 'false' === $name ? $name : null;
+            return in_array($name, ['true', 'false', 'null'], true) ? $name : null;
         }
 
         return null;

@@ -41,6 +41,9 @@ final class TaintRuleTest extends ExampleTestCase
     public static function provideExamples(): iterable
     {
         foreach ((array) glob(__DIR__.'/data/taint/*.php') as $file) {
+            if (1 === preg_match('/_php(\d+)\.php$/', (string) $file, $match) && PHP_VERSION_ID < 100 * (int) $match[1]) {
+                continue;
+            }
             yield basename((string) $file, '.php') => [(string) $file];
         }
     }

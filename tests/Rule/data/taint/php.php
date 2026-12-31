@@ -197,3 +197,59 @@ function extensions(): void
         unlink('/data/x.'.$extension); // error: path
     }
 }
+
+function find(string $name): string
+{
+    $path = '/data/'.$name;
+    if ($name !== basename($name) || !is_file($path)) {
+        throw new \Exception();
+    }
+
+    return $path;
+}
+
+function findWithout(string $name): string
+{
+    $path = '/data/'.$name;
+    if ($name !== trim($name) || !is_file($path)) {
+        throw new \Exception();
+    }
+
+    return $path;
+}
+
+function part(): void
+{
+    $part = substr($_GET['x'], 0, 3);
+    if ($part === 'abc') {
+        unlink('/data/'.$part);
+        unlink('/data/'.$_GET['x']); // error: path
+    }
+}
+
+function resolve(string $root, string $path, array $known): ?string
+{
+    $real = realpath($root.'/'.$path);
+    $base = realpath($root);
+
+    return 0 === strpos($real, $base.'/') ? $real : null;
+}
+
+function known(string $path, array $known): ?string
+{
+    return in_array($path, $known, true) ? $path : null;
+}
+
+function usesFind(): void
+{
+    unlink(find($_GET['x']));
+    unlink(findWithout($_GET['x'])); // error: path
+    unlink(resolve('/data', $_GET['x'], []));
+    unlink(known($_GET['x'], ['a']));
+    unlink(known($_GET['x'], $_GET['list']));
+}
+
+function comparesWithNull(string $x): bool
+{
+    return null === sign($x) || '' === sign($x);
+}

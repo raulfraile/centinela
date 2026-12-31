@@ -8,8 +8,11 @@ use Centinela\Parser\EndOfFileVisitor;
 use Centinela\Taint\FactRecorder;
 use Centinela\Taint\Facts;
 use Centinela\Taint\Interpreter;
+use Centinela\Taint\Kind;
+use Centinela\Taint\Origin;
 use Centinela\Taint\Specification;
 use Centinela\Taint\Summary;
+use Centinela\Taint\Taint;
 use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
@@ -84,6 +87,16 @@ final class SummaryCollector implements Collector
             $interpreter = $this->interpreter(strtolower($class->getName().'::'.$node->getMethodName()), $scope);
             foreach ($this->input->properties($method, $scope) as $property => $taint) {
                 $interpreter->addProperty($property, $taint);
+            }
+
+            foreach (array_values($method->params) as $position => $parameter) {
+                if (0 === $parameter->flags || !$parameter->var instanceof Node\Expr\Variable || !is_string($parameter->var->name)) {
+                    continue;
+                }
+                $property = $parameter->var->name;
+                if ($class->hasNativeProperty($property) && !FactRecorder::isSafe($class->getNativeProperty($property)->getNativeType())) {
+                    $interpreter->addProperty($class->getName().'::$'.$property, Taint::from(new Origin(Origin::PARAMETER, (string) $position, Kind::ANY)));
+                }
             }
 
             return $this->data($interpreter->run($node->getStatements(), $method->params, $this->input->parameters($method, $scope)));

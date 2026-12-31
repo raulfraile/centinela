@@ -65,7 +65,7 @@ final class FrameworkInput
             $placeholders ??= $this->placeholders($method);
             // An object in the place of a placeholder comes from the database
             if (isset($placeholders[$name]) && self::isText($parameter->type)) {
-                $input[$name] = $this->source('route parameter "'.$name.'"', $parameter, $scope);
+                $input[$name] = $this->source('route parameter "'.$name.'"', $parameter, $scope)->keep($placeholders[$name]);
             }
         }
 
@@ -111,9 +111,9 @@ final class FrameworkInput
     }
 
     /**
-     * Names between braces in the routes of a method.
+     * Names between braces in the routes of a method, and the kinds of danger that they may carry.
      *
-     * @return array<string, true>
+     * @return array<string, int>
      */
     private function placeholders(ClassMethod $method): array
     {
@@ -123,9 +123,23 @@ final class FrameworkInput
                 continue;
             }
             foreach ($nodes as $node) {
+                $path = null;
+                $requirements = [];
                 foreach ($node->args as $position => $argument) {
                     if (null === $argument->name ? 0 === $position : 'path' === $argument->name->name) {
-                        $names += self::names($argument->value);
+                        $path = $argument->value;
+                    } elseif (null !== $argument->name && 'requirements' === $argument->name->name && $argument->value instanceof Node\Expr\Array_) {
+                        foreach ($argument->value->items as $item) {
+                            if ($item->key instanceof Node\Scalar\String_) {
+                                // An unknown value may accept anything
+                                $requirements[$item->key->value] = $item->value instanceof Node\Scalar\String_ ? $item->value->value : '.+';
+                            }
+                        }
+                    }
+                }
+                if (null !== $path) {
+                    foreach (self::names($path, $requirements) as $name => $kinds) {
+                        $names[$name] = ($names[$name] ?? 0) | $kinds;
                     }
                 }
             }
@@ -135,14 +149,16 @@ final class FrameworkInput
     }
 
     /**
-     * @return array<string, true>
+     * @param array<string, string> $requirements
+     *
+     * @return array<string, int>
      */
-    private static function names(Node\Expr $path): array
+    private static function names(Node\Expr $path, array $requirements): array
     {
         if ($path instanceof Node\Expr\Array_) {
             $names = [];
             foreach ($path->items as $item) {
-                $names += self::names($item->value);
+                $names += self::names($item->value, $requirements);
             }
 
             return $names;
@@ -151,16 +167,31 @@ final class FrameworkInput
             return [];
         }
 
-        // {name}, {name<requirement>}, {name?default}, {!name}. A strict requirement leaves only safe characters.
+        // {name}, {name<requirement>}, {name?default}, {!name}
         preg_match_all('/\{!?(\w+)(?:<((?:[^<>{}]|\{\d+(?:,\d*)?\})*)>)?[^}]*\}/', $path->value, $matches, PREG_SET_ORDER);
         $names = [];
         foreach ($matches as $match) {
-            if (0 === preg_match('/^(?:\\\\[dw]|\[[a-zA-Z0-9_-]+\]|[a-zA-Z0-9_|-])(?:\+|\{[\d,]+\}|[a-zA-Z0-9_|-])*$/', $match[2] ?? '')) {
-                $names[$match[1]] = true;
-            }
+            $names[$match[1]] = self::allowed($match[2] ?? $requirements[$match[1]] ?? null);
         }
 
         return $names;
+    }
+
+    /**
+     * Kinds of danger that fit in the requirement of a placeholder.
+     */
+    private static function allowed(?string $requirement): int
+    {
+        if (null === $requirement) {
+            // Without a requirement, Symfony does not accept "/"
+            return Kind::INPUT & ~Kind::PATH;
+        }
+        // Only characters that are always safe, such as "\d+" or "[a-z0-9-]+"
+        if (1 === preg_match('/^(?:\\\\[dw]|\[[a-zA-Z0-9_-]+\]|[a-zA-Z0-9_|-])(?:\\\\[dw]|\[[a-zA-Z0-9_-]+\]|\+|\{[\d,]+\}|[a-zA-Z0-9_|-])*$/', $requirement)) {
+            return 0;
+        }
+
+        return Kind::INPUT;
     }
 
     private static function isText(?Node $type): bool

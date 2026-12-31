@@ -33,6 +33,9 @@ final class Kind
     /** Everything that user input may carry: all but the names of archive entries and the hashes */
     public const INPUT = 8191 | self::UNQUOTED_SQL;
 
+    /** For values that are not known until the functions are linked */
+    public const ANY = self::INPUT | self::ARCHIVE | self::MAC;
+
     private const NAMES = [
         'sql' => self::SQL | self::UNQUOTED_SQL,
         'sqlBetweenQuotes' => self::SQL,

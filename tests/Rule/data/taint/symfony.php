@@ -22,6 +22,8 @@ final class Payload
 
 final class Controller
 {
+    private const CODE = '\w+';
+
     private Connection $connection;
     private HttpClientInterface $client;
 
@@ -89,6 +91,16 @@ final class Controller
         echo $other;
 
         return new Response($name); // error: html
+    }
+
+    #[Route('/files/{name}/{path}/{slug}/{code}', requirements: ['path' => '.+', 'slug' => '[a-z0-9-]+', 'code' => self::CODE])]
+    public function files(string $name, string $path, string $slug, string $code): void
+    {
+        unlink('/data/'.$name);
+        unlink('/data/'.$path); // error: path
+        echo $slug;
+        echo $code; // error: html
+        echo $name; // error: html
     }
 
     public function parameter(

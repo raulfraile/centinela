@@ -23,6 +23,8 @@ final class Taint
     private array $origins;
     /** @var array<array-key, self> */
     private array $elements;
+    /** The value is exactly the one of the origin, not a part of it nor a longer text */
+    private bool $whole = false;
     /** The value is a path without ".." */
     private bool $canonical = false;
 
@@ -43,7 +45,13 @@ final class Taint
 
     public static function from(Origin $origin): self
     {
-        return 0 === $origin->kinds ? self::none() : new self([$origin->key() => $origin], []);
+        if (0 === $origin->kinds) {
+            return self::none();
+        }
+        $taint = new self([$origin->key() => $origin], []);
+        $taint->whole = true;
+
+        return $taint;
     }
 
     public function isEmpty(): bool
@@ -58,6 +66,19 @@ final class Taint
         }
 
         return true;
+    }
+
+    public function isWhole(): bool
+    {
+        return $this->whole;
+    }
+
+    /**
+     * The same taint, for a value that comes from this one but is different.
+     */
+    public function changed(): self
+    {
+        return $this->whole || $this->canonical ? new self($this->origins, $this->elements) : $this;
     }
 
     public function isCanonical(): bool
@@ -88,7 +109,11 @@ final class Taint
             $elements[$key] = $this->read((string) $key)->union($other->read((string) $key));
         }
 
-        return new self($origins, $elements);
+        $taint = new self($origins, $elements);
+        $taint->whole = $this->whole && $other->whole;
+        $taint->canonical = $this->canonical && $other->canonical;
+
+        return $taint;
     }
 
     /**
@@ -112,7 +137,10 @@ final class Taint
             $origins[$origin->key()] = $origin;
         }
 
-        return new self($origins, []);
+        $taint = new self($origins, []);
+        $taint->whole = $this->whole;
+
+        return $taint;
     }
 
     public function write(?string $key, self $value): self
@@ -204,8 +232,10 @@ final class Taint
             $result = new self($result->origins, $elements + $result->elements);
         }
 
-        if ($this->canonical) {
-            $result = $result->asCanonical();
+        if ($this->canonical !== $result->canonical || $this->whole !== $result->whole) {
+            $result = new self($result->origins, $result->elements);
+            $result->canonical = $this->canonical;
+            $result->whole = $this->whole;
         }
 
         return $result;
