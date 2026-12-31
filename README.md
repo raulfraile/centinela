@@ -126,8 +126,6 @@ And it may give false alarms with:
 
 ## Other tools
 
-- [nth-root/phpstan-security](https://github.com/nth-root/phpstan-security) is also a PHPStan extension with taint
-  analysis. It supports Laravel, that Centinela does not.
 - [Psalm](https://psalm.dev/docs/security_analysis/) has its own taint analysis.
 - [spaze/phpstan-disallowed-calls](https://github.com/spaze/phpstan-disallowed-calls) forbids functions, and works well
   together with this extension.
