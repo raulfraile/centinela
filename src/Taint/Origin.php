@@ -62,6 +62,23 @@ final class Origin
         return new self($this->type, $this->id, $kinds, $this->path, $this->steps);
     }
 
+    /**
+     * Whether it is a part of a source that does not come from the user.
+     */
+    public function isHarmless(): bool
+    {
+        if (self::SOURCE !== $this->type || [] === $this->path) {
+            return false;
+        }
+        // Most of $_SERVER comes from the server, not from the client
+        if ('$_SERVER' === $this->id) {
+            return self::KEYS !== $this->path[0] && 0 === preg_match('/^(?:HTTP_|REQUEST_URI$|QUERY_STRING$|PATH_INFO$|ORIG_PATH_INFO$|PHP_SELF$|PATH_TRANSLATED$|PHP_AUTH_)/', $this->path[0]);
+        }
+
+        // What is inside of a signed text is not its signature
+        return Kind::MAC === $this->kinds;
+    }
+
     public function read(string $key): self
     {
         if (count($this->path) >= self::MAX_PATH) {

@@ -5,7 +5,8 @@
 - Fixed: the analysis stopped with an error in code with the partial calls of PHP 8.6, such as `trim(?)`
 - Input is followed through the pipe operator, `|>`
 - New option `checks`, for functions of the project that return `true` if a value is valid
-- Fewer false alarms with the groups of `preg_match()`
+- Fewer false alarms: groups of `preg_match()`, `$_SERVER[$name]`, data inside of signed tokens, and
+  `unserialize(serialize($object))`
 - `HttpUtils::createRedirectResponse()` of Symfony
 
 ## 0.1.0 - 2026-12-31

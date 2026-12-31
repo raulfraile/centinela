@@ -37,6 +37,13 @@ final class UnserializeRule implements Rule
             return [];
         }
 
+        // The usual way to copy an object
+        $value = $call->argument(0, 'data');
+        $inner = $value instanceof FuncCall ? Call::from($value, $scope, $this->reflectionProvider) : null;
+        if (null !== $inner && 'serialize' === $inner->function) {
+            return [];
+        }
+
         $data = $call->type(0, 'data');
         if (null !== $data && [] !== $data->getConstantStrings()) {
             return [];

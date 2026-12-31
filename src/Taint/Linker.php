@@ -229,7 +229,7 @@ final class Linker
     {
         $place = $file.':'.$line.':'.$label;
         foreach ($taint->origins() as $origin) {
-            if (Origin::SOURCE === $origin->type) {
+            if (Origin::SOURCE === $origin->type && !$origin->isHarmless()) {
                 foreach (Kind::split($origin->kinds) as $kind) {
                     $key = $place.':'.$kind.':'.$origin->key();
                     if (!isset($this->findings[$key]) || count($origin->steps) < count($this->findings[$key]->steps)) {

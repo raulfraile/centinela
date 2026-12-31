@@ -11,4 +11,6 @@ function read(string $data, array $options): void
     unserialize($data, ['allowed_classes' => [\DateTime::class]]);
     unserialize($data, $options);
     unserialize('a:0:{}');
+    unserialize(serialize($options));
+    unserialize(\serialize($data));
 }

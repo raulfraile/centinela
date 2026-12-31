@@ -293,3 +293,46 @@ function groups(): void
     preg_match($_GET['pattern'], $_GET['x'], $match);
     echo $match[1]; // error: html
 }
+
+function environment(string $name): string
+{
+    return $_SERVER[$name] ?? $_ENV[$name] ?? '';
+}
+
+function serverPart(array $server): void
+{
+    echo $server['DOCUMENT_ROOT'];
+    echo $server['HTTP_HOST']; // error: html
+    foreach ($server as $value) {
+        echo $value; // error: html
+    }
+}
+
+function usesServer(): void
+{
+    unlink(environment('DATA').'/x');
+    serverPart($_SERVER);
+}
+
+function token(string $key): string
+{
+    return base64_encode('{"version": 1}').'.'.hash_hmac('sha256', 'text', $key);
+}
+
+function claims(string $token, int $version): bool
+{
+    $data = json_decode(base64_decode(explode('.', $token)[0]), true);
+
+    return $data['version'] === $version;
+}
+
+function usesClaims(): bool
+{
+    return claims(token('a'), 1);
+}
+
+function copies(): void
+{
+    unserialize(serialize($_GET['x']));
+    unserialize($_GET['x']); // error: unserialize
+}

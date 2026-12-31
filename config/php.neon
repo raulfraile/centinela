@@ -140,6 +140,7 @@ parameters:
             'SQLite3::escapeString()': sqlBetweenQuotes
             'pg_escape_string()': sqlBetweenQuotes
             'addslashes()': sqlBetweenQuotes
+            'serialize()': unserialize
             'base64_encode()': all # the result has no special characters
             'bin2hex()': all
 

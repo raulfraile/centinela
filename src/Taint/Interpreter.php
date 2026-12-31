@@ -512,22 +512,20 @@ final class Interpreter
         $this->evaluate($node->dim, $state);
         $key = $this->constant($node->dim);
         $taint = $subject->read($key);
-        if (null === $key || $taint->isEmpty()) {
+        if ($taint->isEmpty()) {
             return $taint;
         }
 
         return $taint->map(static function (Origin $origin) use ($key): Taint {
-            if (Origin::SOURCE === $origin->type) {
-                if ('$_FILES' === $origin->id && isset(self::SAFE_FILE_KEYS[$key])) {
-                    return Taint::none();
-                }
-                // Most of $_SERVER comes from the server, not from the client
-                if ('$_SERVER' === $origin->id && 0 === preg_match('/^(?:HTTP_|REQUEST_URI$|QUERY_STRING$|PATH_INFO$|ORIG_PATH_INFO$|PHP_SELF$|PATH_TRANSLATED$|PHP_AUTH_)/', $origin->path[0] ?? $key)) {
-                    return Taint::none();
-                }
+            if (null === $key) {
+                // "$_SERVER[$name]" is nearly always a variable of the environment
+                return Origin::SOURCE === $origin->type && '$_SERVER' === $origin->id && [] === $origin->path ? Taint::none() : Taint::from($origin);
+            }
+            if (Origin::SOURCE === $origin->type && '$_FILES' === $origin->id && isset(self::SAFE_FILE_KEYS[$key])) {
+                return Taint::none();
             }
 
-            return Taint::from($origin);
+            return $origin->isHarmless() ? Taint::none() : Taint::from($origin);
         });
     }
 
