@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2027-01-01
 
 - New: secrets and private data that end in logs, exceptions, debugging output or other services (`centinela.leak.*`), with
   `#[SensitiveParameter]`, `@centinela-secret` and `@centinela-private`
