@@ -36,6 +36,8 @@ final class Origin
     public int $kinds;
     /** @var list<Step> file, line and description of each step */
     public array $steps;
+    /** It is used all the time, and never changes */
+    private ?string $key = null;
 
     /**
      * @param list<string> $path
@@ -52,17 +54,26 @@ final class Origin
 
     public function key(): string
     {
+        if (null !== $this->key) {
+            return $this->key;
+        }
         $key = $this->type.$this->id.'|'.implode('|', $this->path);
         if (self::SOURCE === $this->type && isset($this->steps[0])) {
             $key .= '@'.$this->steps[0][0].':'.$this->steps[0][1];
         }
 
-        return $key;
+        return $this->key = $key;
     }
 
     public function withKinds(int $kinds): self
     {
-        return new self($this->type, $this->id, $kinds, $this->path, $this->steps);
+        if ($kinds === $this->kinds) {
+            return $this;
+        }
+        $copy = clone $this;
+        $copy->kinds = $kinds;
+
+        return $copy;
     }
 
     /**
@@ -108,7 +119,13 @@ final class Origin
             return $this;
         }
 
-        return new self($this->type, $this->id, $this->kinds, $this->path, array_slice(array_merge($this->steps, $steps), 0, self::MAX_STEPS));
+        $copy = clone $this;
+        $copy->steps = array_slice(array_merge($this->steps, $steps), 0, self::MAX_STEPS);
+        if ([] === $this->steps) {
+            $copy->key = null; // the first step is part of it
+        }
+
+        return $copy;
     }
 
     public function describe(): string

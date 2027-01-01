@@ -77,8 +77,12 @@ final class SummaryCollector implements Collector
         }
 
         if ($node instanceof Node\Expr) {
-            $this->recorder->record($node, $scope, $this->facts($scope));
-            $this->routes->record($node, $scope, $this->facts($scope));
+            $facts = $this->facts($scope);
+            $this->recorder->record($node, $scope, $facts);
+            $this->routes->record($node, $scope, $facts);
+            if (!self::mayEnd($node)) {
+                return null;
+            }
         }
 
         if ($node instanceof Node\Stmt\Foreach_) {

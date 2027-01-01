@@ -286,31 +286,81 @@ final class Linker
         }
 
         $arriving = self::arriving($properties);
+        /** @var array<string, list<Origin>> $sources what arrives at each property, when some of its keys are read */
+        $sources = [];
+        /** @var array<string, list<Origin>> $edges */
+        $edges = [];
         foreach ($this->propertyReaches as $reach) {
-            $pending = [$reach['origin']];
-            $visited = [];
-            while ([] !== $pending) {
-                $origin = array_pop($pending);
-                $key = $origin->key().'='.$origin->kinds;
-                if (isset($visited[$key]) || 0 === ($origin->kinds & self::through($origin, $arriving))) {
-                    continue;
-                }
-                $visited[$key] = true;
+            $origin = $reach['origin'];
+            $key = $origin->key().'='.$origin->kinds;
+            foreach ($sources[$key] ?? $sources[$key] = self::sources($origin, $properties, $arriving, $edges) as $source) {
+                $this->reach('', $reach['file'], $reach['line'], $reach['label'], Taint::from($source->withSteps($origin->steps)));
+            }
+        }
+    }
 
-                $taint = ($properties[$origin->id] ?? Taint::none());
-                foreach ($origin->path as $name) {
-                    $taint = $taint->read($name);
-                }
-                $taint = $taint->keep($origin->kinds)->withSteps(array_merge([['', 0, $origin->id]], $origin->steps));
-                foreach ($taint->origins() as $next) {
-                    if (Origin::PROPERTY === $next->type) {
-                        $pending[] = $next;
-                    } else {
-                        $this->reach('', $reach['file'], $reach['line'], $reach['label'], Taint::from($next));
-                    }
+    /**
+     * Sources that arrive at a property through others. Their steps end in the property.
+     *
+     * @param array<string, Taint> $properties
+     * @param array<string, int>   $arriving
+     * @param array<string, list<Origin>> $edges what is written in each property, when some of its keys are read, as far as it is known
+     *
+     * @return list<Origin>
+     */
+    private static function sources(Origin $property, array $properties, array $arriving, array &$edges): array
+    {
+        $sources = [];
+        $pending = [new Origin($property->type, $property->id, $property->kinds, $property->path)];
+        $visited = [];
+        while ([] !== $pending) {
+            $origin = array_pop($pending);
+            $key = $origin->key().'='.$origin->kinds;
+            if (isset($visited[$key])) {
+                continue;
+            }
+            $visited[$key] = true;
+
+            $steps = array_merge([['', 0, $origin->id]], $origin->steps);
+            foreach ($edges[$key] ?? $edges[$key] = self::edges($origin, $properties, $arriving) as $next) {
+                if (Origin::PROPERTY !== $next->type) {
+                    $sources[] = $next->withSteps($steps);
+                } elseif (!isset($visited[$next->key().'='.$next->kinds])) {
+                    $pending[] = $next->withSteps($steps);
                 }
             }
         }
+
+        return $sources;
+    }
+
+    /**
+     * What is written in a property, without what no source reaches.
+     *
+     * @param array<string, Taint> $properties
+     * @param array<string, int>   $arriving
+     *
+     * @return list<Origin>
+     */
+    private static function edges(Origin $property, array $properties, array $arriving): array
+    {
+        if (0 === ($property->kinds & self::through($property, $arriving))) {
+            return [];
+        }
+
+        $taint = $properties[$property->id] ?? Taint::none();
+        foreach ($property->path as $name) {
+            $taint = $taint->read($name);
+        }
+
+        $edges = [];
+        foreach ($taint->keep($property->kinds)->origins() as $origin) {
+            if (Origin::PROPERTY !== $origin->type || 0 !== ($origin->kinds & self::through($origin, $arriving))) {
+                $edges[] = $origin;
+            }
+        }
+
+        return $edges;
     }
 
     /**
@@ -398,20 +448,22 @@ final class Linker
                 return Taint::from($origin)->withSteps($steps);
             }
 
-            return self::at(($arguments[(int) $origin->id] ?? Taint::none())->withSteps($steps), $origin);
+            return self::at($arguments[(int) $origin->id] ?? Taint::none(), $origin, $steps);
         });
     }
 
     /**
      * The part of a value that an origin reads.
+     *
+     * @param list<array{string, int, string}> $steps
      */
-    private static function at(Taint $taint, Origin $origin): Taint
+    private static function at(Taint $taint, Origin $origin, array $steps = []): Taint
     {
         foreach ($origin->path as $key) {
             $taint = $taint->read($key);
         }
 
-        return $taint->keep($origin->kinds)->withSteps($origin->steps);
+        return $taint->keep($origin->kinds)->withSteps(array_merge($steps, $origin->steps));
     }
 
     /**

@@ -31,8 +31,8 @@ final class Arguments
     public static function complete(CallLike $node): ?array
     {
         $arguments = [];
-        foreach (self::all($node) as $argument) {
-            if (null === $argument) {
+        foreach ($node->getRawArgs() as $argument) {
+            if (!$argument instanceof Arg) {
                 return null;
             }
             $arguments[] = $argument;

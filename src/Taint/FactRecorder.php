@@ -26,6 +26,8 @@ final class FactRecorder
 
     private ReflectionProvider $reflectionProvider;
     private Specification $specification;
+    /** @var array<string, list<string>> by class */
+    private array $ancestors = [];
 
     public function __construct(ReflectionProvider $reflectionProvider, Specification $specification)
     {
@@ -129,13 +131,30 @@ final class FactRecorder
         return $type->isBoolean()->yes() || $type->isNull()->yes() || $type->isEnum()->yes() || [] !== $type->getConstantStrings();
     }
 
+    /**
+     * 2 if the type is fixed, 1 if it is only safe, and 0 if it is not.
+     */
     private static function safety(Type $type): int
     {
-        if (!self::isSafe($type)) {
-            return 0;
+        if ($type instanceof UnionType) {
+            $safety = 2;
+            foreach ($type->getTypes() as $inner) {
+                $safety = min($safety, self::safety($inner));
+                if (0 === $safety) {
+                    break;
+                }
+            }
+
+            return $safety;
+        }
+        if ($type->isInteger()->yes() || $type->isFloat()->yes()) {
+            return 1;
+        }
+        if (self::isFixed($type)) {
+            return 2;
         }
 
-        return self::isFixed($type) ? 2 : 1;
+        return $type->isNumericString()->yes() ? 1 : 0;
     }
 
     private function recordConstant(Expr $node, Scope $scope, Facts $facts): void
@@ -153,10 +172,10 @@ final class FactRecorder
     private function recordProperty(Expr $node, Type $type, string $name, Facts $facts): void
     {
         foreach (TypeCombinator::removeNull($type)->getObjectClassReflections() as $class) {
-            $source = $this->specification->property(self::withAncestors($class), $name);
+            $source = $this->specification->property($this->withAncestors($class), $name);
             // From outside, a property that is not public is also read through __get()
             $isOwn = ($node instanceof Expr\PropertyFetch || $node instanceof Expr\NullsafePropertyFetch) && $node->var instanceof Expr\Variable && 'this' === $node->var->name;
-            if ($class->hasNativeProperty($name) && ($isOwn || $class->getNativeProperty($name)->isPublic() || 0 === $this->specification->magicProperty(self::withAncestors($class)))) {
+            if ($class->hasNativeProperty($name) && ($isOwn || $class->getNativeProperty($name)->isPublic() || 0 === $this->specification->magicProperty($this->withAncestors($class)))) {
                 $property = $class->getNativeProperty($name);
                 if (!self::isFixed($property->getNativeType())) {
                     $source |= Names::annotated($property->getDocComment());
@@ -165,7 +184,7 @@ final class FactRecorder
 
                 return;
             }
-            $source |= $this->specification->magicProperty(self::withAncestors($class));
+            $source |= $this->specification->magicProperty($this->withAncestors($class));
             if (0 !== $source) {
                 $facts->addProperty($node, $class->getName().'::$'.$name, $source);
 
@@ -258,7 +277,7 @@ final class FactRecorder
             $specification = null;
             if ($this->specification->hasMethod($name)) {
                 // A class with its own constructor does not use the one of its parent
-                $classes = '__construct' === $name && $class->hasNativeMethod($name) ? [$class->getNativeMethod($name)->getDeclaringClass()->getName()] : self::withAncestors($class);
+                $classes = '__construct' === $name && $class->hasNativeMethod($name) ? [$class->getNativeMethod($name)->getDeclaringClass()->getName()] : $this->withAncestors($class);
                 $specification = $this->specification->method($classes, $name);
             }
             if (!$class->hasNativeMethod($name)) {
@@ -320,13 +339,8 @@ final class FactRecorder
     /**
      * @return list<string>
      */
-    private static function withAncestors(ClassReflection $class): array
+    private function withAncestors(ClassReflection $class): array
     {
-        $names = [];
-        foreach ($class->getAncestors() as $ancestor) {
-            $names[] = $ancestor->getName();
-        }
-
-        return $names;
+        return $this->ancestors[$class->getName()] ?? $this->ancestors[$class->getName()] = array_keys($class->getAncestors());
     }
 }

@@ -62,8 +62,9 @@ final class Facts
 
     public function addProperty(Expr $node, string $property, int $source): void
     {
-        $this->properties[self::key($node)] = $property;
-        $this->sources[self::key($node)] = $source;
+        $key = self::key($node);
+        $this->properties[$key] = $property;
+        $this->sources[$key] = $source;
     }
 
     public function property(Expr $node): ?string
@@ -127,7 +128,10 @@ final class Facts
     private static function key(Expr $node): string
     {
         // PHPStan may see "$a?->b()" also as "$a->b()"
-        $type = str_replace('Nullsafe', '', $node->getType());
+        $type = $node->getType();
+        if ($node instanceof Expr\NullsafeMethodCall || $node instanceof Expr\NullsafePropertyFetch) {
+            $type = str_replace('Nullsafe', '', $type);
+        }
 
         return $type.$node->getStartFilePos().'-'.$node->getEndFilePos();
     }

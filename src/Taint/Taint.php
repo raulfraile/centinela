@@ -214,7 +214,26 @@ final class Taint
      */
     public function keep(int $kinds): self
     {
-        return $this->map(static fn(Origin $origin): self => self::from($origin->withKinds($origin->kinds & $kinds)));
+        $origins = [];
+        $isSame = true;
+        foreach ($this->origins as $key => $origin) {
+            $kept = $origin->kinds & $kinds;
+            if ($kept !== $origin->kinds) {
+                $isSame = false;
+            }
+            if (0 !== $kept) {
+                $origins[$key] = $origin->withKinds($kept);
+            }
+        }
+        $elements = [];
+        foreach ($this->elements as $key => $element) {
+            $elements[$key] = $element->keep($kinds);
+            if ($elements[$key] !== $element) {
+                $isSame = false;
+            }
+        }
+
+        return $isSame ? $this : $this->with($origins, $elements);
     }
 
     public function remove(int $kinds): self
@@ -227,7 +246,21 @@ final class Taint
      */
     public function withSteps(array $steps): self
     {
-        return $this->map(static fn(Origin $origin): self => self::from($origin->withSteps($steps)));
+        if ([] === $steps) {
+            return $this;
+        }
+        $origins = [];
+        foreach ($this->origins as $origin) {
+            $origin = $origin->withSteps($steps);
+            $key = $origin->key();
+            $origins[$key] = isset($origins[$key]) ? $origins[$key]->withKinds($origins[$key]->kinds | $origin->kinds) : $origin;
+        }
+        $elements = [];
+        foreach ($this->elements as $key => $element) {
+            $elements[$key] = $element->withSteps($steps);
+        }
+
+        return $this->with($origins, $elements);
     }
 
     /**
@@ -237,10 +270,12 @@ final class Taint
      */
     public function map(callable $callback): self
     {
-        $result = self::none();
+        $result = null;
         foreach ($this->origins as $origin) {
-            $result = $result->union($callback($origin));
+            $part = $callback($origin);
+            $result = null === $result ? $part : $result->union($part);
         }
+        $result ??= self::none();
 
         if ([] !== $this->elements) {
             $elements = [];
@@ -258,6 +293,19 @@ final class Taint
         }
 
         return $result;
+    }
+
+    /**
+     * @param array<string, Origin>  $origins
+     * @param array<array-key, self> $elements
+     */
+    private function with(array $origins, array $elements): self
+    {
+        $copy = new self($origins, $elements);
+        $copy->whole = $this->whole;
+        $copy->canonical = $this->canonical;
+
+        return $copy;
     }
 
     /**
