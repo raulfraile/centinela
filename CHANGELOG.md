@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 - 2027-01-01
 
 - Faster, with the same results: following the data between functions takes between 5 and 8 times less in the largest
   project tried. That part runs every time, also when PHPStan has the rest in its cache
