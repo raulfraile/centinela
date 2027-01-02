@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2 - unreleased
+## 0.3.2 - 2027-01-02
 
 - Fixed: these problems were not reported:
   - HTML after `header('Content-Type: '.$type)` with a type that the user chooses, and the same in the headers of a
