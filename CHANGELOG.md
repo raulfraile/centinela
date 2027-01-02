@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 - unreleased
+
+- Fixed: these problems were not reported:
+  - HTML after `header('Content-Type: '.$type)` with a type that the user chooses, and the same in the headers of a
+    `Response`
+  - A value checked with a pattern that accepts almost anything, such as `/^[[:print:]]+$/` or `/^\N+$/`
+  - SQL without quotes after a text with an escaped quote, such as `'it\'s'`
+  - A cookie with `'samesite' => ''`
+  - `unserialize()` with `'allowed_classes' => $flag`, when `$flag` is a boolean
+  - An initialization vector that is always the same, when the cipher may be ECB or another one
+- Fewer false alarms: forms with `'method' => 'get'` in lowercase
+
 ## 0.3.1 - 2027-01-01
 
 - Faster, with the same results: following the data between functions takes between 5 and 8 times less in the largest

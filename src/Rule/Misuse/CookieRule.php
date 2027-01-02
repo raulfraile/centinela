@@ -78,7 +78,9 @@ final class CookieRule implements Rule
             }
             $secure = Call::option($options, 'secure');
             $httpOnly = Call::option($options, 'httponly');
-            $sameSite = null !== Call::option($options, 'samesite');
+            // An empty value disables it
+            $value = Call::option($options, 'samesite');
+            $sameSite = null !== $value && !Call::isOff($value);
         } else {
             $secure = $call->type(5, 'secure');
             $httpOnly = $call->type(6, 'httponly');

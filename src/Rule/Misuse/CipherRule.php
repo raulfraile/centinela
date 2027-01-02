@@ -51,9 +51,12 @@ final class CipherRule implements Rule
         $ecb = false;
         if ('openssl_encrypt' === $call->function || 'openssl_decrypt' === $call->function) {
             $cipher = $call->type(1, 'cipher_algo');
-            foreach (null !== $cipher ? $cipher->getConstantStrings() : [] as $name) {
+            $names = null !== $cipher ? $cipher->getConstantStrings() : [];
+            // ECB has no vector, but another of the possible ciphers may have it
+            $ecb = [] !== $names;
+            foreach ($names as $name) {
                 $name = $name->getValue();
-                $ecb = $ecb || 1 === preg_match('/-ecb$/i', $name);
+                $ecb = $ecb && 1 === preg_match('/-ecb$/i', $name);
                 if (1 === preg_match('/-ecb$|^(?:des|rc2|rc4|bf|blowfish|cast5?|idea|seed)(?:-|$)/i', $name)) {
                     $errors[] = RuleErrorBuilder::message(sprintf('The cipher "%s" is weak.', $name))
                         ->identifier('centinela.weakCipher')

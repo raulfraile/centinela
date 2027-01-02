@@ -51,7 +51,9 @@ final class UnserializeRule implements Rule
         $options = $call->type(1, 'options');
         if (null !== $options) {
             $classes = Call::option($options, 'allowed_classes');
-            if (null !== $classes ? !$classes->isTrue()->yes() : !Call::isKnown($options)) {
+            // A boolean that is not known may be true
+            $mayBeAll = null !== $classes && ($classes->isTrue()->yes() || ($classes->isBoolean()->yes() && !$classes->isFalse()->yes()));
+            if (null !== $classes ? !$mayBeAll : !Call::isKnown($options)) {
                 return [];
             }
         }
