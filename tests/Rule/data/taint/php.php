@@ -336,3 +336,77 @@ function copies(): void
     unserialize(serialize($_GET['x']));
     unserialize($_GET['x']); // error: unserialize
 }
+
+function classes(): void
+{
+    $name = $_GET['name'];
+    if (preg_match('/^[[:print:]]+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^[[:^digit:]]+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\N+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\X+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\H+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\PL+$/', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\p{Any}+$/u', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^[\p{L}\p{P}]+$/u', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\pS+$/u', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^\p{Common}+$/u', $name)) {
+        include 'pages/'.$name.'.php'; // error: include
+    }
+    if (preg_match('/^[[:alnum:]_]+$/', $name)) {
+        include 'pages/'.$name.'.php';
+    }
+    if (preg_match('/^\p{L}+$/u', $name)) {
+        include 'pages/'.$name.'.php';
+    }
+}
+
+function chosenType(): void
+{
+    header('Content-Type: '.$_GET['type']);
+    echo $_GET['x']; // error: html
+}
+
+function chosenSubtype(): void
+{
+    header('Content-Type: image/'.$_GET['extension']);
+    echo $_GET['x']; // error: html
+}
+
+function chosenCharset(): void
+{
+    header('Content-Type: text/plain; charset='.$_GET['charset']); // "x, text/html" is another type
+    echo $_GET['x']; // error: html
+}
+
+function configuredType(string $type): void
+{
+    header('Content-Type: '.$type);
+    echo $_GET['x'];
+}
+
+function escapedQuotes(\PDO $db): void
+{
+    $id = addslashes($_GET['id']);
+    $db->query("SELECT * FROM t WHERE a = 'it\'s' AND b = $id"); // error: sql
+    $db->query("SELECT * FROM t WHERE a = 'it\'s' AND b = ".$id); // error: sql
+    $db->query("SELECT * FROM t WHERE a = 'it\'s $id'");
+    $db->query("SELECT * FROM t WHERE a LIKE '%\%' ESCAPE '\' AND b = $id"); // error: sql
+}

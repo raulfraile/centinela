@@ -10,6 +10,8 @@ function cookies(string $value, array $options): void
     setcookie('a', $value, 0, '/', '', true, true); // error: cookie
     setcookie('a', $value, ['secure' => true, 'httponly' => true]); // error: cookie
     setcookie('a', $value, ['secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
+    setcookie('a', $value, ['secure' => true, 'httponly' => true, 'samesite' => '']); // error: cookie
+    setcookie('a', $value, ['secure' => true, 'httponly' => true, 'samesite' => null]); // error: cookie
     setcookie('a', $value, $options);
     setcookie('a', '', 1);
     Cookie::create('a', $value);

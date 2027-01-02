@@ -62,7 +62,8 @@ final class CsrfDisabledRule implements Rule
 
         // A search form with GET changes nothing
         $method = Call::option($options, 'method');
-        if (null !== $method && ['GET'] === $method->getConstantScalarValues()) {
+        $methods = null !== $method ? $method->getConstantScalarValues() : [];
+        if (1 === count($methods) && is_string($methods[0]) && 'get' === strtolower($methods[0])) {
             return [];
         }
 

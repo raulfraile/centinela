@@ -64,6 +64,13 @@ final class Controller
             return new Response($name, 200, ['Content-Type' => $name, 'Content-Security-Policy' => "default-src 'none'; sandbox"]);
         }
 
+        if ($request->getMethod() === 'D') {
+            return new Response($name, 200, ['Content-Type' => 'image/'.$request->query->get('extension')]); // error: html
+        }
+        if ($request->getMethod() === 'E') {
+            return new Response($name, 200, ['Content-Type' => 'text/plain; charset='.ini_get('default_charset')]);
+        }
+
         return new Response('Hello '.$name); // error: html
     }
 

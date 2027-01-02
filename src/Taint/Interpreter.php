@@ -954,7 +954,7 @@ final class Interpreter
                     continue;
                 }
                 $allowed = $kinds;
-                if (0 !== ($kinds & Kind::HTML) && ($state->plain || $this->hasSafeHeaders($nodes))) {
+                if (0 !== ($kinds & Kind::HTML) && ($state->plain || $this->hasSafeHeaders($nodes, $state))) {
                     $allowed &= ~Kind::HTML;
                 }
                 $this->sink($nodes[$argument] ?? $node, $fact->label, $allowed, $taint);
@@ -1398,8 +1398,13 @@ final class Interpreter
             return false;
         }
         // Without what is escaped, and without the contents of the classes
-        $rest = (string) preg_replace('/\\\\[^SDW]/', '', $body[1]);
-        if (1 === preg_match('/\\\\[SDW]|\[\^/', $rest)) {
+        $rest = (string) preg_replace('/\\\\[^SDWNXHVCPp]/', '', $body[1]);
+        if (1 === preg_match('/\\\\(?:[SDWNXHVCP]|p(?:[PSC]|\{(?:\^|[PSC][a-z]?\}|(?i:Any|Common)\})))|\[\^/', $rest)) {
+            return false;
+        }
+        // "[:alnum:]" names what it accepts, but "[:print:]" or "[:^digit:]" do not
+        $rest = (string) preg_replace('/\[:(?:alnum|alpha|digit|lower|upper|xdigit|word|space|blank):\]/', '', $rest);
+        if (false !== strpos($rest, '[:')) {
             return false;
         }
         $rest = (string) preg_replace('/\[[^\]]*\]/', '', $rest);
@@ -1515,7 +1520,8 @@ final class Interpreter
     {
         $text = $this->prefix($node);
         if (1 === preg_match('~^\s*content-type\s*:~i', $text)) {
-            $state->plain = 0 === preg_match('~html|svg|xml~i', $text);
+            // The user must not choose the type, such as with "image/" followed by "svg+xml"
+            $state->plain = self::isTrusted($taint) && 0 === preg_match('~html|svg|xml~i', $text);
         } elseif (1 === preg_match('~^\s*location\s*:\s*(.*)$~is', $text, $match)) {
             $this->sink($node, 'header()', Kind::REDIRECT, $this->withPrefix($taint, $match[1]));
         }
@@ -1526,7 +1532,7 @@ final class Interpreter
      *
      * @param array<int, Expr> $nodes
      */
-    private function hasSafeHeaders(array $nodes): bool
+    private function hasSafeHeaders(array $nodes, State $state): bool
     {
         foreach ($nodes as $node) {
             if (!$node instanceof Expr\Array_) {
@@ -1535,7 +1541,7 @@ final class Interpreter
             foreach ($node->items as $item) {
                 $name = null !== $item->key ? strtolower((string) $this->constant($item->key)) : '';
                 $value = $this->prefix($item->value);
-                if ('content-type' === $name && '' !== $value && 0 === preg_match('~html|svg|xml~i', $value)) {
+                if ('content-type' === $name && '' !== $value && 0 === preg_match('~html|svg|xml~i', $value) && self::isTrusted($this->quiet($item->value, $state))) {
                     return true;
                 }
                 if ('content-security-policy' === $name && 1 === preg_match('~(?:^|;)\s*sandbox\s*(?:;|$)~i', $value)) {
@@ -1570,6 +1576,9 @@ final class Interpreter
      */
     private function afterText(Taint $taint, string $text): Taint
     {
+        // Escaped quotes do not open or close a text, but in "ESCAPE '\'" it is the backslash that is between quotes
+        $text = (string) preg_replace(['/\\bESCAPE\s+\'\\\\\'(?!\')/i', '/\\\\./s'], '', $text);
+
         return 1 === substr_count($text, "'") % 2 || 1 === substr_count($text, '"') % 2 ? $taint->remove(Kind::UNQUOTED_SQL) : $taint;
     }
 
